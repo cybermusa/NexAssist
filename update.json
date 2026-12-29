@@ -1,11 +1,11 @@
 {
-  "versionCode": 9,
-  "versionName": "1.2.0",
-  "notes": "Test build. New: open an app on their phone, a list of on-screen buttons to tap, and scroll up/down. Install on both phones.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.2.0.apk",
-  "sha256": "93164f3cfd1b3c1ae13986a010004abba08ed7f2da43f4ac8b1f3e4eb7f59b47",
+  "versionCode": 10,
+  "versionName": "1.1.1",
+  "notes": "Goes back to the previous stable version. The 1.2.0 test features are removed.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.1.apk",
+  "sha256": "01df02535b2ff3aedc46219772e18e4a6c89729f577ab5a7bca3f1c5a6d0cd3a",
   "arm64": {
-    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.2.0-arm64.apk",
-    "sha256": "97dea637820c65ccdaa2dbc052f21b94621ba903a42846c304108d1cbd8ae291"
+    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.1-arm64.apk",
+    "sha256": "bcfdfbd7114c7320406c4f88f70308fb95c5fd2d098a25ee67c3582e51bc9351"
   }
 }
