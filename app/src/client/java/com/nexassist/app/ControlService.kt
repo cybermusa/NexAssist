@@ -4,12 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.annotation.SuppressLint
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -18,7 +15,6 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -27,14 +23,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Carries out the helper's taps, swipes, typing, app launches, and UI snapshots. It does nothing
- * unless [HostService] has opened a session that the phone's owner allowed.
+ * Carries out the helper's taps, swipes and typing. It does nothing unless [HostService] has
+ * opened a session that the phone's owner allowed.
  */
 class ControlService : AccessibilityService() {
     internal var chip: LinearLayout? = null
@@ -48,7 +43,7 @@ class ControlService : AccessibilityService() {
         HostService.onControlAvailable()
     }
 
-    override fun onUnbind(intent: Intent?): Boolean {
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
         endSession()
         instance = null
         enabled.value = false
@@ -90,105 +85,7 @@ class ControlService : AccessibilityService() {
             "text" -> type(msg.optString("s").take(2000))
             "backspace" -> backspace()
             "enter" -> enter()
-            "scroll" -> scroll(msg.optString("dir"))
         }
-    }
-
-    /** Returns launchable apps installed on the client phone, sorted by display label. */
-    fun listApps(): List<Pair<String, String>> {
-        val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = if (Build.VERSION.SDK_INT >= 33) {
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(intent, 0)
-        }
-        val seen = LinkedHashMap<String, String>()
-        for (ri in resolved) {
-            val pkg = ri.activityInfo?.packageName ?: continue
-            if (pkg == packageName) continue
-            if (!seen.containsKey(pkg)) {
-                val label = runCatching { ri.loadLabel(pm)?.toString().orEmpty().trim() }.getOrDefault("")
-                if (label.isNotEmpty()) seen[pkg] = label
-            }
-        }
-        return seen.entries.map { it.key to it.value }.sortedBy { it.second.lowercase() }
-    }
-
-    /** Launches an installed app directly on the client phone. */
-    fun launchApp(pkg: String): Boolean {
-        if (!active || pkg.isBlank()) return false
-        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return runCatching { startActivity(intent); true }.getOrDefault(false)
-    }
-
-    /** Captures a lightweight JSON snapshot of interactive nodes in the active window. */
-    fun uiTree(screenW: Int, screenH: Int): JSONObject {
-        val out = JSONObject().put("a", "ui")
-        val root = rootInActiveWindow ?: return out.put("pkg", "").put("nodes", JSONArray())
-        val pkg = root.packageName?.toString().orEmpty()
-        out.put("pkg", pkg)
-        val nodes = JSONArray()
-        val rect = Rect()
-        val w = screenW.coerceAtLeast(1).toFloat()
-        val h = screenH.coerceAtLeast(1).toFloat()
-        val maxNodes = 80
-        val maxDepth = 18
-
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > maxDepth || nodes.length() >= maxNodes) return
-            val label = if (node.isPassword) "" else node.text?.toString().orEmpty().trim().take(80)
-            val desc = node.contentDescription?.toString().orEmpty().trim().take(80)
-            val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString().orEmpty().trim().take(60) else ""
-            val clickable = node.isClickable
-            val editable = node.isEditable
-            val scrollable = node.isScrollable
-            val visible = node.isVisibleToUser
-
-            val meaningful = visible && (clickable || editable || scrollable || label.isNotEmpty() || desc.isNotEmpty())
-            if (meaningful && (label.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable)) {
-                node.getBoundsInScreen(rect)
-                if (rect.width() > 0 && rect.height() > 0) {
-                    val cx = (rect.centerX() / w).coerceIn(0f, 1f)
-                    val cy = (rect.centerY() / h).coerceIn(0f, 1f)
-                    nodes.put(
-                        JSONObject()
-                            .put("t", label)
-                            .put("d", desc)
-                            .put("h", hint)
-                            .put("x", cx.toDouble())
-                            .put("y", cy.toDouble())
-                            .put("c", clickable)
-                            .put("e", editable)
-                            .put("s", scrollable)
-                    )
-                }
-            }
-            for (i in 0 until node.childCount) {
-                if (nodes.length() >= maxNodes) break
-                val child = node.getChild(i)
-                walk(child, depth + 1)
-                @Suppress("DEPRECATION")
-                child?.recycle()
-            }
-        }
-
-        walk(root, 0)
-        @Suppress("DEPRECATION")
-        root.recycle()
-        return out.put("nodes", nodes)
-    }
-
-    private fun scroll(dir: String) {
-        val dm = resources.displayMetrics
-        val cx = dm.widthPixels / 2f
-        val startY = if (dir == "up") dm.heightPixels * 0.30f else dm.heightPixels * 0.75f
-        val endY = if (dir == "up") dm.heightPixels * 0.75f else dm.heightPixels * 0.30f
-        val path = Path().apply { moveTo(cx, startY); lineTo(cx, endY) }
-        val stroke = StrokeDescription(path, 0, 260, false)
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
     // Typing. Android 13 and later offer a real input connection; older versions edit the field's text.
@@ -250,11 +147,7 @@ class ControlService : AccessibilityService() {
         })
     }
 
-    /**
-     * Minimal draggable Stop chip for phones with notifications turned off, where the owner would
-     * otherwise have no Stop button outside the app. Tapping the badge expands/collapses it so it
-     * stays out of the way of headers in apps like WhatsApp.
-     */
+    /** For phones with notifications turned off, where the owner would have no Stop button outside the app. */
     @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
     private fun showChip(helper: String, onStop: () -> Unit) {
         val wm = getSystemService(WindowManager::class.java)
@@ -262,40 +155,29 @@ class ControlService : AccessibilityService() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).roundToInt()
         fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = 100 * d }
-        var expanded = false
-
-        val dot = TextView(this).apply {
-            text = "●"
-            setTextColor(0xFFE5484D.toInt())
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(4), dp(6), dp(4))
-        }
         val label = TextView(this).apply {
-            text = helper
+            text = "$helper is helping"
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = 12f
             maxLines = 1
-            maxWidth = dp(110)
+            maxWidth = dp(160)
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(2), 0, dp(8), 0)
-            visibility = View.GONE
+            setPadding(dp(12), 0, dp(10), 0)
         }
         val stop = TextView(this).apply {
             text = "Stop"
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = pill(0xFFE5484D.toInt())
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setPadding(dp(14), dp(7), dp(14), dp(7))
             setOnClickListener { onStop() }
         }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = pill(0xE6131C2E.toInt())
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            addView(dot)
+            background = pill(0xF0131C2E.toInt())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             addView(label)
             addView(stop)
         }
@@ -304,36 +186,14 @@ class ControlService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(6)
-            y = dp(40)
-        }
-        var startX = 0
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(4) }
         var startY = 0
-        var downX = 0f
         var downY = 0f
-        var moved = false
-        dot.setOnTouchListener { _, e ->
+        label.setOnTouchListener { _, e -> // drag it out of the way
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = lp.x
-                    startY = lp.y
-                    downX = e.rawX
-                    downY = e.rawY
-                    moved = false
-                }
+                MotionEvent.ACTION_DOWN -> { startY = lp.y; downY = e.rawY }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (downX - e.rawX).roundToInt()
-                    val dy = (e.rawY - downY).roundToInt()
-                    if (abs(dx) > dp(4) || abs(dy) > dp(4)) moved = true
-                    lp.x = (startX + dx).coerceIn(0, resources.displayMetrics.widthPixels - row.width)
-                    lp.y = (startY + dy).coerceIn(0, resources.displayMetrics.heightPixels - row.height)
-                    runCatching { wm.updateViewLayout(row, lp) }
-                }
-                MotionEvent.ACTION_UP -> if (!moved) {
-                    expanded = !expanded
-                    label.visibility = if (expanded) View.VISIBLE else View.GONE
+                    lp.y = (startY + e.rawY - downY).roundToInt().coerceIn(0, resources.displayMetrics.heightPixels - row.height)
                     runCatching { wm.updateViewLayout(row, lp) }
                 }
             }
