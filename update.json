@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "notes": "Always full HD screen quality.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.0.2.apk",
-  "sha256": "78d54bc5c6883ed7d3318c4e1289317b486a676f835f27c0f09e67bc7d074871"
+  "versionCode": 4,
+  "versionName": "1.0.3",
+  "notes": "Faster screen and fewer reconnects on mobile data. Install this on both phones.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.0.3.apk",
+  "sha256": "ecb258d5cc866c27ef9ab2e930c8440dfcb178fe6c12710f19ae5946ac42dc78"
 }
