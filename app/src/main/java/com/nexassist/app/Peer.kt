@@ -88,6 +88,7 @@ class Peer(
         val codecs = factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
         fun rank(c: RtpCapabilities.CodecCapability) = when (c.name.uppercase()) { "H264" -> 0; "VP8" -> 1; "VP9", "AV1", "H265" -> 9; else -> 2 }
         runCatching { tx.setCodecPreferences(codecs.filter { rank(it) < 9 }.sortedBy(::rank)) }
+        pc.setBitrate(null, Picture.START_BPS, Picture.MAX_BPS)
         offer(false)
         startStats()
     }

@@ -20,7 +20,6 @@ data class ViewerState(
     val linkUp: Boolean = true,
     val canControl: Boolean = true,
     val stats: LinkStats? = null,
-    val quality: Quality = Quality.Balanced,
     val notice: String? = null,
 )
 
@@ -68,14 +67,16 @@ object Viewer {
     }
 
     private fun onControl(m: JSONObject) {
-        if (m.optString("a") == "state") update { copy(canControl = m.optBoolean("control")) }
+        when (m.optString("a")) {
+            "open" -> Picture.decodeLimit()?.let { (w, h) -> send(JSONObject().put("a", "screen").put("w", w).put("h", h)) }
+            "state" -> update { copy(canControl = m.optBoolean("control")) }
+        }
     }
 
     fun touch(kind: String, x: Float, y: Float) = send(JSONObject().put("a", kind).put("x", x.toDouble()).put("y", y.toDouble()))
     fun key(k: String) = send(JSONObject().put("a", "key").put("k", k))
     fun text(s: String) = send(JSONObject().put("a", "text").put("s", s))
     fun edit(a: String) = send(JSONObject().put("a", a))
-    fun quality(q: Quality) { update { copy(quality = q) }; send(JSONObject().put("a", "quality").put("q", q.name)) }
 
     /** No point in sending video nobody is looking at: it saves data and heat on both phones. */
     fun pause(on: Boolean) = send(JSONObject().put("a", "pause").put("on", on))

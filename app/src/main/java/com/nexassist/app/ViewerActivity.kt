@@ -103,19 +103,6 @@ private fun TopBar(s: ViewerState, end: () -> Unit) = Row(
         if (!s.linkUp || s.stats == null) "Connecting" else "$rtt ms, ${if (s.stats.relayed) "relay" else "direct"}",
         Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        TextButton({ menu = true }) { Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp)); Text(s.quality.name, Modifier.padding(start = 8.dp)) }
-        DropdownMenu(menu, { menu = false }) {
-            listOf(Quality.Smooth to "Best for slow internet", Quality.Balanced to "Recommended", Quality.Sharp to "Clearest text, uses more data").forEach { (q, hint) ->
-                DropdownMenuItem(
-                    text = { Column { Text(q.name, style = MaterialTheme.typography.labelLarge); Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                    trailingIcon = { if (q == s.quality) Icon(Icons.Rounded.Check, "Selected") },
-                    onClick = { Viewer.quality(q); menu = false },
-                )
-            }
-        }
-    }
     TextButton(end) { Text("End", color = MaterialTheme.colorScheme.error) }
 }
 
@@ -177,7 +164,7 @@ private fun RemoteScreen(track: VideoTrack, modifier: Modifier, onAspect: (Float
                     }
                 })
                 setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(true)
+                setEnableHardwareScaler(false) // draw at full screen resolution, so text stays crisp
                 track.addSink(this)
                 var sentAt = 0L
                 setOnTouchListener { v, e ->

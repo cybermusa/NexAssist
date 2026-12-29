@@ -27,7 +27,6 @@ import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 enum class HostPhase { Idle, Connecting, Waiting, Requested, Starting, Live }
 
@@ -39,8 +38,6 @@ data class HostState(
     val notice: String? = null,
 )
 
-enum class Quality(val shortSide: Int, val kbps: Int) { Smooth(480, 900), Balanced(720, 2200), Sharp(1080, 4000) }
-
 /** Runs on the phone being helped: shows the code, asks for consent, then shares the screen. */
 class HostService : Service() {
     private var signal: Signal? = null
@@ -50,7 +47,7 @@ class HostService : Service() {
     private var track: VideoTrack? = null
     private var textures: SurfaceTextureHelper? = null
     private var projection: Intent? = null
-    private var quality = Quality.Balanced
+    private var viewerLimit = Int.MAX_VALUE to Int.MAX_VALUE
     private var heat = 0
     private var paused = false
     private var captureW = 0
@@ -168,10 +165,10 @@ class HostService : Service() {
         when (a) {
             "open" -> sendState()
             "d", "m", "u" -> toScreen(m)?.let { (x, y) -> ControlService.instance?.touch(a, x, y) }
-            "quality" -> {
-                quality = Quality.entries.firstOrNull { it.name == m.optString("q") } ?: quality
-                resize()
-                tune()
+            "screen" -> {
+                val w = m.optInt("w")
+                val h = m.optInt("h")
+                if (w > 0 && h > 0) { viewerLimit = w to h; resize() }
             }
             "pause" -> { paused = m.optBoolean("on"); tune() }
             else -> ControlService.instance?.perform(m)
@@ -193,10 +190,7 @@ class HostService : Service() {
 
     private fun captureSize(): Pair<Int, Int> {
         val (w, h) = displaySize()
-        val scale = min(1f, quality.shortSide.toFloat() / min(w, h))
-        // Hardware encoders need sizes in steps of 16.
-        fun step(v: Int) = ((v * scale / 16).roundToInt() * 16).coerceAtLeast(16)
-        return step(w) to step(h)
+        return Picture.size(w, h) { a, b -> a <= viewerLimit.first && b <= viewerLimit.second && Picture.canEncode(a, b) }
     }
 
     /** Turns a position in the shared picture into a pixel on the real screen. */
@@ -220,21 +214,21 @@ class HostService : Service() {
         runCatching { cap.changeCaptureFormat(w, h, 30) }
     }
 
-    /** Applies the chosen quality, easing off when Android reports that the phone is getting warm. */
+    /** Keeps the picture sharp in every case. A weak network or a warm phone lowers the frame rate, never the size. */
     private fun tune() {
         val sender = peer?.sender ?: return
         val (fps, share) = when {
-            heat >= 4 -> 8 to 0.3
-            heat == 3 -> 12 to 0.45
-            heat == 2 -> 20 to 0.7
+            heat >= 4 -> 8 to 0.5
+            heat == 3 -> 12 to 0.6
+            heat == 2 -> 20 to 0.8
             else -> 30 to 1.0
         }
         val p = sender.parameters
-        p.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+        p.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         p.encodings.forEach {
             it.active = !paused
             it.maxFramerate = fps
-            it.maxBitrateBps = (quality.kbps * 1000 * share).toInt()
+            it.maxBitrateBps = (Picture.MAX_BPS * share).toInt()
         }
         sender.parameters = p
     }
