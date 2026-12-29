@@ -34,7 +34,7 @@ sealed interface UpdateState {
 
 /** Finds new versions on the repository's downloads branch, downloads them inside the app and installs them. */
 object Updater {
-    private const val INFO = "https://raw.githubusercontent.com/${BuildConfig.REPO}/downloads/update.json"
+    private const val INFO = "https://raw.githubusercontent.com/${BuildConfig.REPO}/downloads/${BuildConfig.UPDATE_FILE}"
     val state = MutableStateFlow<UpdateState>(UpdateState.None)
     private var checkedAt = -1L
 
@@ -49,10 +49,16 @@ object Updater {
                     if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
                     JSONObject(it.body!!.string())
                 }
-                val r = Release(o.getInt("versionCode"), o.getString("versionName"), o.optString("notes"), o.getString("url"), o.getString("sha256"))
+                val r = release(o, Build.SUPPORTED_ABIS)
                 if (r.code > BuildConfig.VERSION_CODE && r.url.startsWith("https://")) state.value = UpdateState.Available(r)
             }.onFailure { checkedAt = -1 }
         }
+    }
+
+    /** Most phones can take the smaller file made for 64-bit chips. The main one works everywhere. */
+    internal fun release(o: JSONObject, chips: Array<String>): Release {
+        val f = o.optJSONObject("arm64")?.takeIf { "arm64-v8a" in chips } ?: o
+        return Release(o.getInt("versionCode"), o.getString("versionName"), o.optString("notes"), f.getString("url"), f.getString("sha256"))
     }
 
     private fun file(c: Context) = File(c.cacheDir, "update.apk")
@@ -150,7 +156,7 @@ class UpdateReceiver : BroadcastReceiver() {
             val allowed = Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (allowed) c.getSystemService(NotificationManager::class.java).notify(
-                4, c.notification(CHANNEL_REQUEST, "NexAssist is up to date", "Version ${BuildConfig.VERSION_NAME} is ready. Tap to open.", MainActivity::class.java)
+                4, c.notification(CHANNEL_REQUEST, "${c.getString(R.string.app_name)} is up to date", "Version ${BuildConfig.VERSION_NAME} is ready. Tap to open.", MainActivity::class.java)
                     .setAutoCancel(true).build()
             )
             return

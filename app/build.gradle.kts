@@ -20,10 +20,32 @@ android {
         applicationId = "com.nexassist.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.1.0"
         buildConfigField("String", "REPO", "\"cybermusa/NexAssist\"")
         buildConfigField("String", "SERVER_OVERRIDE", "\"${findProperty("serverOverride") ?: ""}\"")
+    }
+    // One code base, two apps: "client" is for the person who needs help, "admin" is for the helper.
+    flavorDimensions += "role"
+    productFlavors {
+        create("client") {
+            dimension = "role"
+            buildConfigField("String", "UPDATE_FILE", "\"update.json\"")
+        }
+        create("admin") {
+            dimension = "role"
+            applicationId = "com.nexassist.admin"
+            buildConfigField("String", "UPDATE_FILE", "\"update-admin.json\"")
+        }
+    }
+    // The video engine is most of the download, so 64-bit phones get a file with only their version of it.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
+        }
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
@@ -40,7 +62,6 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
     packaging { jniLibs.useLegacyPackaging = true } // smaller download for clients
@@ -51,6 +72,10 @@ android {
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     lint { disable += "OldTargetApi" }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { it.packaging.jniLibs.excludes.addAll("lib/x86/**", "lib/x86_64/**") }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

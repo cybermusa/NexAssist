@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +30,6 @@ class ScreensTest {
 
     @After fun clean() {
         HostService.state.value = HostState()
-        Viewer.state.value = ViewerState()
         Updater.state.value = UpdateState.None
     }
 
@@ -58,9 +54,14 @@ class ScreensTest {
 
     @Test @Config(qualifiers = "w360dp-h760dp-night-xhdpi") fun homeDark() = shot("home-dark")
 
+    @Test fun `an update never interrupts a session`() {
+        Updater.state.value = UpdateState.Available(Release(99, "9.0", "Notes", "https://x", "0"))
+        HostService.state.value = HostState(HostPhase.Live, "482915", "Musa")
+        ui.onNodeWithText("Stop session").assertIsDisplayed()
+        ui.onNodeWithText("Download and install").assertDoesNotExist()
+    }
+
     @Test fun getHelp() {
-        ui.onNodeWithText("Get help").performClick()
-        shot("get-help")
         ui.onNodeWithText("Turn on remote control").performScrollTo().performClick()
         ui.onNodeWithText("Open Accessibility settings").assertIsDisplayed()
         shot("control-guide")
@@ -82,19 +83,5 @@ class ScreensTest {
         shot("consent-dark", dialog = true)
         HostService.state.value = HostState(HostPhase.Waiting, code = "482915")
         shot("code-dark")
-    }
-
-    @Test fun giveHelp() {
-        ui.onNodeWithText("Give help").performClick()
-        ui.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
-        ui.onNodeWithText("Your name").performTextInput("Musa")
-        ui.onNodeWithText("Operator key").performTextInput("a-long-private-key")
-        shot("operator")
-        ui.onNodeWithText("Save").performScrollTo().assertIsEnabled().performClick()
-        ui.onNodeWithText("Connect").assertIsNotEnabled()
-        ui.onNodeWithContentDescription("Six digit code").performTextInput("48x29")
-        shot("give-help")
-        ui.onNodeWithContentDescription("Six digit code").performTextInput("15")
-        ui.onNodeWithText("Connect").assertIsEnabled()
     }
 }

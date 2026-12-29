@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the signed app and publishes it, which makes the update appear inside the app.
+# Builds both signed apps and publishes them, which makes the update appear inside each app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 notes="${1:?Usage: scripts/release.sh \"What changed\"}"
@@ -11,18 +11,28 @@ repo=$(sed -n 's/.*"REPO", "\\"\(.*\)\\"".*/\1/p' app/build.gradle.kts)
 ./gradlew assembleRelease --console=plain -q
 
 out=build/release
+rm -rf "$out"
 mkdir -p "$out"
-cp app/build/outputs/apk/release/app-release.apk "$out/NexAssist.apk"
-CODE=$code NAME=$name NOTES=$notes REPO=$repo SHA=$(sha256sum "$out/NexAssist.apk" | cut -d' ' -f1) python3 - > "$out/update.json" <<'PY'
-import json, os
+# publish <flavor> <file name> <update file>: one APK for every phone, plus a smaller one for 64-bit phones.
+publish() {
+  local apks=app/build/outputs/apk/$1/release
+  cp "$apks/app-$1-universal-release.apk" "$out/$2.apk"
+  cp "$apks/app-$1-universal-release.apk" "$out/$2-$name.apk"
+  cp "$apks/app-$1-arm64-v8a-release.apk" "$out/$2-$name-arm64.apk"
+  CODE=$code NAME=$name NOTES=$notes BASE="https://raw.githubusercontent.com/$repo/downloads" FILE="$out/$2-$name" python3 - > "$out/$3" <<'PY'
+import hashlib, json, os
 e = os.environ
+def apk(path):
+    return {"url": f"{e['BASE']}/{os.path.basename(path)}", "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest()}
 print(json.dumps({
     "versionCode": int(e["CODE"]), "versionName": e["NAME"], "notes": e["NOTES"],
-    "url": f"https://raw.githubusercontent.com/{e['REPO']}/downloads/NexAssist-{e['NAME']}.apk",
-    "sha256": e["SHA"],
+    **apk(e["FILE"] + ".apk"), "arm64": apk(e["FILE"] + "-arm64.apk"),
 }, indent=2))
 PY
-cat "$out/update.json"
+  cat "$out/$3"
+}
+publish client NexAssist update.json
+publish admin NexAssist-Admin update-admin.json
 if [ "${DRY_RUN:-}" = 1 ]; then exit 0; fi
 
 # The downloads branch holds only the newest version. Pushing it is what publishes the update.
@@ -37,9 +47,7 @@ else
   git worktree add -q --orphan -b downloads "$tree"
 fi
 rm -f "$tree"/*.apk
-cp "$out/NexAssist.apk" "$tree/NexAssist.apk"
-cp "$out/NexAssist.apk" "$tree/NexAssist-$name.apk"
-cp "$out/update.json" "$tree/update.json"
+cp "$out"/* "$tree"/
 git -C "$tree" add -Af
 git -C "$tree" commit -q -m "Publish NexAssist $name"
 git -C "$tree" push -q origin downloads
