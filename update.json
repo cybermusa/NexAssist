@@ -1,7 +1,11 @@
 {
-  "versionCode": 7,
-  "versionName": "1.0.6",
-  "notes": "The previous session screen is back, with the frame rate shown at the top.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.0.6.apk",
-  "sha256": "02a234d0f498f589736f4d12270f01458904101d216c79de04d6e9bacea362d3"
+  "versionCode": 8,
+  "versionName": "1.1.0",
+  "notes": "NexAssist is now two apps. This one is only for getting help. If you give help, install NexAssist Admin from the same download page.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.0.apk",
+  "sha256": "8f766c0207613c52f14f99177372e08c44a37844595f42050796af6203162597",
+  "arm64": {
+    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.0-arm64.apk",
+    "sha256": "49e058450655c279b6ef2adf06f5b880fb6adaca76b0f1ef03eafc2dc844d97c"
+  }
 }
