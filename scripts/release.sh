@@ -18,10 +18,29 @@ import json, os
 e = os.environ
 print(json.dumps({
     "versionCode": int(e["CODE"]), "versionName": e["NAME"], "notes": e["NOTES"],
-    "url": f"https://github.com/{e['REPO']}/releases/download/v{e['NAME']}/NexAssist.apk",
+    "url": f"https://raw.githubusercontent.com/{e['REPO']}/downloads/NexAssist-{e['NAME']}.apk",
     "sha256": e["SHA"],
 }, indent=2))
 PY
 cat "$out/update.json"
 if [ "${DRY_RUN:-}" = 1 ]; then exit 0; fi
-gh release create "v$name" "$out/NexAssist.apk" "$out/update.json" --repo "$repo" --title "NexAssist $name" --notes "$notes"
+
+# The downloads branch holds only the newest version. Pushing it is what publishes the update.
+tree=$(mktemp -d)
+trap 'git worktree remove --force "$tree" 2>/dev/null || true' EXIT
+if git ls-remote --exit-code --heads origin downloads >/dev/null; then
+  git fetch -q origin downloads
+  git worktree add -q -B downloads "$tree" FETCH_HEAD
+  old=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$tree/update.json")
+  [ "$code" -gt "$old" ] || { echo "Raise versionCode above $old first" >&2; exit 1; }
+else
+  git worktree add -q --orphan -b downloads "$tree"
+fi
+rm -f "$tree"/*.apk
+cp "$out/NexAssist.apk" "$tree/NexAssist.apk"
+cp "$out/NexAssist.apk" "$tree/NexAssist-$name.apk"
+cp "$out/update.json" "$tree/update.json"
+git -C "$tree" add -Af
+git -C "$tree" commit -q -m "Publish NexAssist $name"
+git -C "$tree" push -q origin downloads
+echo "Published $name"

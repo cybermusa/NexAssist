@@ -32,9 +32,9 @@ sealed interface UpdateState {
     data class Failed(val r: Release, val why: String) : UpdateState
 }
 
-/** Finds new versions on GitHub Releases, downloads them inside the app and installs them. */
+/** Finds new versions on the repository's downloads branch, downloads them inside the app and installs them. */
 object Updater {
-    private const val INFO = "https://github.com/${BuildConfig.REPO}/releases/latest/download/update.json"
+    private const val INFO = "https://raw.githubusercontent.com/${BuildConfig.REPO}/downloads/update.json"
     val state = MutableStateFlow<UpdateState>(UpdateState.None)
     private var checkedAt = -1L
 

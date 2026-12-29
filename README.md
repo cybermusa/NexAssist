@@ -1,5 +1,7 @@
 # NexAssist
 
+**[Download the app](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk)** (Android 8.0 or later)
+
 Remote support for Android phones. The person who needs help reads out a 6-digit code, taps **Allow**, and the helper can see and control their phone over the internet.
 
 ## How it works
@@ -9,7 +11,7 @@ Remote support for Android phones. The person who needs help reads out a 6-digit
 | `app/` | Android app (Android 8.0 and later). The same app gives and gets help. |
 | `server/` | Cloudflare Worker that introduces the two phones and hands out relay access. The screen never passes through it. |
 | `config.json` | Server address. The app reads it on every connection, so changing it needs no app update. |
-| GitHub Releases | Where the app finds, downloads and installs its updates. |
+| `downloads` branch | The newest signed app. NexAssist finds and installs its updates from here. |
 
 Video and touches travel directly between the phones over encrypted WebRTC. When a network blocks that, they go through Cloudflare's TURN relay, still encrypted.
 
@@ -41,6 +43,6 @@ cd server && npm run dev                    # local server on port 8787
 ./gradlew assembleDebug -PserverOverride=http://10.0.2.2:8787
 ```
 
-## Release
+## Publish an update
 
 Raise `versionCode` and `versionName` in `app/build.gradle.kts`, then run `scripts/release.sh "What changed"`. It needs `keystore.properties`, which is never committed. **Every release must be signed with the same key**, or phones will refuse the update.
