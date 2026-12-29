@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "1.0.4",
-  "notes": "Cleaner screen: the floating bar is gone during a session. Use Stop in the notification or in the app.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.0.4.apk",
-  "sha256": "a6928a17a8fd3f26334b0561128428d37efe000b1839aae4b70a7e6c035044e3"
+  "versionCode": 6,
+  "versionName": "1.0.5",
+  "notes": "Smoother picture, up to 60 frames a second, and a full screen view with a floating control button. Install this on both phones.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.0.5.apk",
+  "sha256": "d209396278d92b57f76abb09e359dab0227f5af2ddbcb56f2be9df83f7699d1b"
 }
