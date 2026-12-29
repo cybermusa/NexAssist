@@ -69,7 +69,7 @@ object Viewer {
 
     private fun onControl(m: JSONObject) {
         when (m.optString("a")) {
-            "open" -> Picture.decodeLimit()?.let { (w, h) -> send(JSONObject().put("a", "screen").put("w", w).put("h", h)) }
+            "open" -> Picture.decodeLimit()?.let { (w, h) -> send(JSONObject().put("a", "screen").put("w", w).put("h", h).put("fps", Picture.decodeFps())) }
             "state" -> update { copy(canControl = m.optBoolean("control")) }
         }
     }

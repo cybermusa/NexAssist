@@ -46,7 +46,7 @@ object Rtc {
     }
 }
 
-data class LinkStats(val rttMs: Int, val relayed: Boolean, val fps: Int)
+data class LinkStats(val rttMs: Int, val relayed: Boolean, val fps: Int, val sendBps: Int = 0)
 
 /** One direct phone-to-phone connection: screen video one way, control messages both ways. */
 class Peer(
@@ -197,7 +197,7 @@ class Peer(
         if (++ticks % 15 == 0) reportUsage()
         val fps = all.values.firstOrNull { it.type == "inbound-rtp" }?.members?.get("framesPerSecond") as? Number
         val rtt = ((pair["currentRoundTripTime"] as? Number)?.toDouble() ?: 0.0) * 1000
-        onStats(LinkStats(rtt.toInt(), mine || type("remoteCandidateId") == "relay", fps?.toInt() ?: 0))
+        onStats(LinkStats(rtt.toInt(), mine || type("remoteCandidateId") == "relay", fps?.toInt() ?: 0, (pair["availableOutgoingBitrate"] as? Number)?.toInt() ?: 0))
     }
 
     private fun reportUsage() {

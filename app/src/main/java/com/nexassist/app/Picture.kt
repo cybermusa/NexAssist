@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 object Picture {
     /** Short side in pixels, best first. Anything after the first is only for phones whose video chip can't do better. */
     private val steps = listOf(1080, 900, 720, 540)
-    const val MAX_BPS = 5_000_000
+    const val MAX_BPS = 8_000_000
     const val START_BPS = 1_500_000 // more than this at the start clogs mobile links and delays everything
 
     fun size(w: Int, h: Int, fits: (Int, Int) -> Boolean): Pair<Int, Int> {
@@ -23,7 +23,25 @@ object Picture {
         return sizes.firstOrNull { fits(it.first, it.second) } ?: sizes.last()
     }
 
+    /** Pictures per second while something moves. [heat] is Android's thermal status, [weak] a slow connection. */
+    fun fps(heat: Int, weak: Boolean, limit: Int): Int {
+        val best = when { heat >= 4 -> 8; heat == 3 -> 15; heat == 2 -> 30; else -> 60 }
+        return minOf(best, limit, if (weak) 30 else 60)
+    }
+
+    /** Whether the connection is too slow for 60 pictures a second. The gap between the limits stops it flipping back and forth. */
+    fun weak(before: Boolean, bps: Int): Boolean = if (bps <= 0) before else if (before) bps < 2_200_000 else bps < 1_700_000
+
     private val encoder by lazy { chip(true) }
+
+    fun encodeFps(w: Int, h: Int): Int = rate(encoder, w, h)
+
+    /** How many full HD pictures a second this phone can play back. */
+    fun decodeFps(): Int = rate(chip(false), 1088, 2400)
+
+    // Chips that can't answer for a size still manage 30.
+    private fun rate(c: MediaCodecInfo.VideoCapabilities?, w: Int, h: Int): Int =
+        runCatching { c!!.getSupportedFrameRatesFor(w, h).upper.toInt() }.getOrDefault(30).coerceIn(30, 60)
 
     fun canEncode(w: Int, h: Int): Boolean = encoder?.isSizeSupported(w, h) ?: (min(w, h) <= 720)
 

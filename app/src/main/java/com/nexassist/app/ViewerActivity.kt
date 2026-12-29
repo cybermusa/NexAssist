@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,19 +30,39 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import kotlin.math.roundToInt
 
 class ViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Hiding this phone's navigation bar gives the picture more room and keeps its gestures out of the way.
+        WindowCompat.getInsetsController(window, window.decorView).run {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
+        }
+        // Some phones slow their screen down for video. The fastest rate shows each picture sooner.
+        ContextCompat.getDisplayOrDefault(this).let { d ->
+            val now = d.mode
+            val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
+            window.attributes = window.attributes.apply { preferredDisplayModeId = (best ?: now).modeId }
+        }
         setContent {
             NexTheme(dark = true) {
                 val s by Viewer.state.collectAsStateWithLifecycle()
@@ -58,15 +80,22 @@ class ViewerActivity : ComponentActivity() {
 private fun Session(s: ViewerState) {
     val track by Viewer.video.collectAsStateWithLifecycle()
     var aspect by remember { mutableFloatStateOf(0f) }
+    SessionLayout(s, aspect) { m -> track?.let { t -> key(t) { RemoteScreen(t, m) { aspect = it } } } }
+}
+
+/** The other phone's picture gets the whole screen. Everything else floats on top or stays hidden. */
+@Composable
+internal fun SessionLayout(s: ViewerState, aspect: Float, picture: @Composable (Modifier) -> Unit) {
     var typing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    BackHandler { if (typing) typing = false else leaving = true }
+    var open by remember { mutableStateOf(false) }
+    BackHandler { if (typing) typing = false else if (open) open = false else leaving = true }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF05080F)).safeDrawingPadding()) {
-        TopBar(s) { leaving = true }
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            track?.let { t ->
-                key(t) { RemoteScreen(t, if (aspect > 0) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1) else Modifier.fillMaxSize()) { aspect = it } }
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val tall = aspect < maxWidth / maxHeight
+                picture(if (aspect > 0) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = tall) else Modifier.fillMaxSize())
             }
             if (!s.linkUp || s.phase != ViewerPhase.Live || aspect == 0f) Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -74,13 +103,17 @@ private fun Session(s: ViewerState) {
                     Text(if (s.linkUp) "Opening their screen" else if (aspect == 0f) "Connecting" else "Reconnecting", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
                 }
             }
+            if (!s.canControl) Text(
+                "View only. Ask them to turn on remote control in NexAssist.",
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 16.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            if (!typing) Floating { drag ->
+                if (open) Tools(s, drag, close = { open = false }, type = { open = false; typing = true }, end = { leaving = true })
+                else Handle(s, drag) { open = true }
+            }
         }
-        if (!s.canControl) Text(
-            "View only. Ask them to turn on remote control in NexAssist.",
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 16.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
-        )
-        if (typing) TypeBar { typing = false } else Controls(s) { typing = true }
+        if (typing) TypeBar { typing = false }
     }
 
     if (leaving) AlertDialog(
@@ -92,34 +125,78 @@ private fun Session(s: ViewerState) {
     )
 }
 
+/** Holds something that can be dragged anywhere, and keeps it on screen when it or the screen changes size. */
 @Composable
-private fun TopBar(s: ViewerState, end: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically,
-) {
-    val rtt = s.stats?.rttMs ?: 0
-    val color = when { !s.linkUp || s.stats == null -> Color(0xFF8391A8); rtt < 150 -> Color(0xFF3DD68C); rtt < 350 -> Color(0xFFFFC53D); else -> Color(0xFFFF8088) }
-    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-    Text(
-        if (!s.linkUp || s.stats == null) "Connecting" else "$rtt ms, ${if (s.stats.relayed) "relay" else "direct"}",
-        Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    TextButton(end) { Text("End", color = MaterialTheme.colorScheme.error) }
+private fun Floating(content: @Composable (drag: Modifier) -> Unit) {
+    var x by rememberSaveable { mutableFloatStateOf(1f) }
+    var y by rememberSaveable { mutableFloatStateOf(0.6f) }
+    var room by remember { mutableStateOf(IntSize.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val drag = Modifier.pointerInput(Unit) {
+        detectDragGestures { e, by ->
+            e.consume()
+            val w = room.width - size.width
+            val h = room.height - size.height
+            if (w > 0) x = (x + by.x / w).coerceIn(0f, 1f)
+            if (h > 0) y = (y + by.y / h).coerceIn(0f, 1f)
+        }
+    }
+    Box(Modifier.fillMaxSize().onSizeChanged { room = it }) {
+        Box(
+            Modifier
+                .offset { IntOffset((x * (room.width - size.width).coerceAtLeast(0)).roundToInt(), (y * (room.height - size.height).coerceAtLeast(0)).roundToInt()) }
+                .onSizeChanged { size = it }
+        ) { content(drag) }
+    }
 }
 
 @Composable
-private fun Controls(s: ViewerState, type: () -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), Arrangement.SpaceEvenly) {
+private fun linkColor(s: ViewerState): Color {
+    val rtt = s.stats?.rttMs ?: 0
+    return when { !s.linkUp || s.stats == null -> Color(0xFF8391A8); rtt < 150 -> Color(0xFF3DD68C); rtt < 350 -> Color(0xFFFFC53D); else -> Color(0xFFFF8088) }
+}
+
+@Composable
+private fun Handle(s: ViewerState, drag: Modifier, open: () -> Unit) = Box(Modifier.padding(4.dp).then(drag)) {
+    Surface(open, Modifier.size(48.dp), shape = CircleShape, color = Color(0xB3131C2E), contentColor = Color.White) {
+        Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Apps, "Controls", Modifier.size(24.dp)) }
+    }
+    Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(10.dp).clip(CircleShape).background(linkColor(s)))
+}
+
+@Composable
+private fun Tools(s: ViewerState, drag: Modifier, close: () -> Unit, type: () -> Unit, end: () -> Unit) = Surface(
+    Modifier.padding(4.dp).width(248.dp), shape = MaterialTheme.shapes.large, color = Color(0xF0131C2E), contentColor = Color.White,
+) {
     val on = s.canControl && s.linkUp
-    Ctl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", on) { Viewer.key("back") }
-    Ctl(Icons.Rounded.RadioButtonUnchecked, "Home", on) { Viewer.key("home") }
-    Ctl(Icons.Rounded.CropSquare, "Recents", on) { Viewer.key("recents") }
-    Ctl(Icons.Rounded.Keyboard, "Type", on, type)
-    Ctl(Icons.Rounded.Notifications, "Alerts", on) { Viewer.key("notifications") }
-    Ctl(Icons.Rounded.Settings, "Panel", on) { Viewer.key("quick") }
+    // Back is often tapped several times in a row. The others show something new, so the panel gets out of the way.
+    fun key(k: String) { Viewer.key(k); if (k != "back") close() }
+    Column(Modifier.padding(bottom = 6.dp)) {
+        Row(Modifier.fillMaxWidth().then(drag).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(linkColor(s)))
+            Text(
+                if (!s.linkUp || s.stats == null) "Connecting" else "${s.stats.rttMs} ms, ${if (s.stats.relayed) "relay" else "direct"}, ${s.stats.fps} fps",
+                Modifier.padding(start = 8.dp).weight(1f), style = MaterialTheme.typography.labelMedium, color = Color(0xFFB4C0D6), maxLines = 1,
+            )
+            IconButton(close) { Icon(Icons.Rounded.Close, "Hide controls", Modifier.size(20.dp)) }
+        }
+        Row {
+            Ctl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", on) { key("back") }
+            Ctl(Icons.Rounded.RadioButtonUnchecked, "Home", on) { key("home") }
+            Ctl(Icons.Rounded.CropSquare, "Recents", on) { key("recents") }
+        }
+        Row {
+            Ctl(Icons.Rounded.Keyboard, "Type", on, type)
+            Ctl(Icons.Rounded.Notifications, "Alerts", on) { key("notifications") }
+            Ctl(Icons.Rounded.Settings, "Panel", on) { key("quick") }
+        }
+        TextButton(end, Modifier.fillMaxWidth()) { Text("End session", color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 @Composable
 private fun RowScope.Ctl(icon: ImageVector, label: String, on: Boolean, click: () -> Unit) =
-    TextButton(click, Modifier.weight(1f), on, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(vertical = 8.dp)) {
+    TextButton(click, Modifier.weight(1f), on, colors = ButtonDefaults.textButtonColors(contentColor = Color.White, disabledContentColor = Color(0xFF66728A)), contentPadding = PaddingValues(vertical = 8.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(22.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -172,8 +249,8 @@ private fun RemoteScreen(track: VideoTrack, modifier: Modifier, onAspect: (Float
                     val y = (e.y / v.height).coerceIn(0f, 1f)
                     when (e.actionMasked) {
                         MotionEvent.ACTION_DOWN -> { sentAt = e.eventTime; Viewer.touch("d", x, y) }
-                        // 60 points a second is enough to feel live without flooding a weak network.
-                        MotionEvent.ACTION_MOVE -> if (e.eventTime - sentAt >= 16) { sentAt = e.eventTime; Viewer.touch("m", x, y) }
+                        // 60 to 90 points a second, depending on the screen, feels live without flooding a weak network.
+                        MotionEvent.ACTION_MOVE -> if (e.eventTime - sentAt >= 10) { sentAt = e.eventTime; Viewer.touch("m", x, y) }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Viewer.touch("u", x, y)
                     }
                     true

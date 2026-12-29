@@ -49,6 +49,8 @@ class HostService : Service() {
     private var awake: PowerManager.WakeLock? = null
     private var textures: SurfaceTextureHelper? = null
     private var projection: Intent? = null
+    private var viewerFps = 30
+    private var weak = false
     private var viewerLimit = Int.MAX_VALUE to Int.MAX_VALUE
     private var heat = 0
     private var paused = false
@@ -142,7 +144,7 @@ class HostService : Service() {
         captureW = w
         captureH = h
         try {
-            cap.startCapture(w, h, 30)
+            cap.startCapture(w, h, 60)
         } catch (e: Exception) {
             return end("This phone didn't allow screen sharing. Please try again.")
         }
@@ -151,6 +153,7 @@ class HostService : Service() {
             this, ready.getJSONArray("ice"), true, signal!!,
             onControl = ::onControl,
             onConnected = { up -> update { copy(linkUp = up) }; if (up) tune() },
+            onStats = { s -> Picture.weak(weak, s.sendBps).let { if (it != weak) { weak = it; tune() } } },
         ).also { it.startAsHost(vt) }
         update { copy(phase = HostPhase.Live, linkUp = false) }
         // If the screen went off, the helper would lose the picture and the phone would lock.
@@ -177,7 +180,9 @@ class HostService : Service() {
             "screen" -> {
                 val w = m.optInt("w")
                 val h = m.optInt("h")
+                viewerFps = m.optInt("fps", 30).coerceIn(15, 60)
                 if (w > 0 && h > 0) { viewerLimit = w to h; resize() }
+                tune()
             }
             "pause" -> { paused = m.optBoolean("on"); frames?.paused = paused; tune() }
             else -> ControlService.instance?.perform(m)
@@ -220,18 +225,14 @@ class HostService : Service() {
         if (w == captureW && h == captureH) return
         captureW = w
         captureH = h
-        runCatching { cap.changeCaptureFormat(w, h, 30) }
+        runCatching { cap.changeCaptureFormat(w, h, 60) }
     }
 
     /** Keeps the picture sharp in every case. A weak network or a warm phone lowers the frame rate, never the size. */
     private fun tune() {
         val sender = peer?.sender ?: return
-        val (fps, share) = when {
-            heat >= 4 -> 8 to 0.5
-            heat == 3 -> 12 to 0.6
-            heat == 2 -> 20 to 0.8
-            else -> 30 to 1.0
-        }
+        val fps = Picture.fps(heat, weak, minOf(viewerFps, Picture.encodeFps(captureW, captureH)))
+        val share = when { heat >= 4 -> 0.5; heat == 3 -> 0.6; heat == 2 -> 0.8; else -> 1.0 }
         val p = sender.parameters
         p.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         p.encodings.forEach {
@@ -276,6 +277,8 @@ class HostService : Service() {
         projection = null
         frames = null
         paused = false
+        weak = false
+        viewerFps = 30
         awake?.let { if (it.isHeld) it.release() }
         awake = null
     }
