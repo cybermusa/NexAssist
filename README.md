@@ -37,6 +37,7 @@ The server stops handing out relay access after 900 GB in a month (`RELAY_CAP_GB
 ```sh
 cd server && npm install && npm test        # server tests
 cd server && npm run dev                    # local server on port 8787
+./gradlew testDebugUnitTest                  # app tests, screenshots in app/build/screens
 ./gradlew assembleDebug -PserverOverride=http://10.0.2.2:8787
 ```
 

@@ -210,7 +210,7 @@ class ControlService : AccessibilityService() {
  * Plays the helper's finger live instead of waiting for it to lift: each batch of points becomes
  * one short stroke that continues the previous one, so scrolling follows the finger.
  */
-private class TouchPlayer(private val service: AccessibilityService) {
+internal class TouchPlayer(private val service: AccessibilityService) {
     private class Ev(val kind: String, val x: Float, val y: Float)
 
     private val queue = ArrayDeque<Ev>()

@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -297,7 +298,7 @@ private fun GetHelp(s: HostState, back: () -> Unit, guide: () -> Unit) {
             }
             HostPhase.Live -> {
                 Panel(color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Icon(Icons.Rounded.ScreenShare, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    Icon(Icons.AutoMirrored.Rounded.ScreenShare, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     Gap(12)
                     Text(if (s.linkUp) "${s.helper} is helping you" else "Connecting to ${s.helper}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Gap(4)
