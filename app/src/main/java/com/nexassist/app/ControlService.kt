@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import kotlin.math.abs
@@ -31,7 +32,8 @@ import kotlin.math.roundToInt
  * opened a session that the phone's owner allowed.
  */
 class ControlService : AccessibilityService() {
-    private var chip: LinearLayout? = null
+    internal var chip: LinearLayout? = null
+        private set
     private val touch = TouchPlayer(this)
     private var active = false
 
@@ -54,7 +56,8 @@ class ControlService : AccessibilityService() {
 
     fun beginSession(helper: String, onStop: () -> Unit) {
         active = true
-        showChip(helper, onStop)
+        // The session notification already says who is helping and has a Stop button.
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) showChip(helper, onStop)
     }
 
     fun endSession() {
@@ -144,7 +147,7 @@ class ControlService : AccessibilityService() {
         })
     }
 
-    /** Always on screen during a session, so the owner can see it and end it in one tap. */
+    /** For phones with notifications turned off, where the owner would have no Stop button outside the app. */
     @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
     private fun showChip(helper: String, onStop: () -> Unit) {
         val wm = getSystemService(WindowManager::class.java)
@@ -181,7 +184,7 @@ class ControlService : AccessibilityService() {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(4) }
         var startY = 0

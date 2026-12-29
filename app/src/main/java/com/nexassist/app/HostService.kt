@@ -46,6 +46,7 @@ class HostService : Service() {
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
     private var frames: SteadyFrames? = null
+    private var awake: PowerManager.WakeLock? = null
     private var textures: SurfaceTextureHelper? = null
     private var projection: Intent? = null
     private var viewerLimit = Int.MAX_VALUE to Int.MAX_VALUE
@@ -113,7 +114,7 @@ class HostService : Service() {
         if (state.value.phase != HostPhase.Requested || data == null) return
         clearRequest()
         // Android requires this service type before screen capture may start.
-        foreground(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, "Sharing your screen", "${state.value.helper} can see this phone")
+        foreground(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, "Sharing your screen", "${state.value.helper} is helping. Tap Stop to end it.")
         projection = data
         update { copy(phase = HostPhase.Starting) }
         signal?.send(json("accept"))
@@ -152,6 +153,11 @@ class HostService : Service() {
             onConnected = { up -> update { copy(linkUp = up) }; if (up) tune() },
         ).also { it.startAsHost(vt) }
         update { copy(phase = HostPhase.Live, linkUp = false) }
+        // If the screen went off, the helper would lose the picture and the phone would lock.
+        @Suppress("DEPRECATION")
+        awake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "NexAssist:session")
+            .also { it.acquire(4 * 60 * 60 * 1000L) }
         ControlService.instance?.beginSession(state.value.helper, ::stopFromChip)
         if (Build.VERSION.SDK_INT >= 29) {
             val pm = getSystemService(PowerManager::class.java)
@@ -270,6 +276,8 @@ class HostService : Service() {
         projection = null
         frames = null
         paused = false
+        awake?.let { if (it.isHeld) it.release() }
+        awake = null
     }
 
     private fun end(notice: String?) {
