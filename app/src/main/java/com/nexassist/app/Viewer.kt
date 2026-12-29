@@ -45,7 +45,7 @@ object Viewer {
         ContextCompat.startForegroundService(app, Intent(app, ViewerService::class.java))
     }
 
-    private fun onSignal(m: JSONObject) {
+    internal fun onSignal(m: JSONObject) {
         when (m.optString("t")) {
             "waiting" -> if (state.value.phase == ViewerPhase.Connecting) update { copy(phase = ViewerPhase.Asking) }
             "rejected" -> end("The request was declined.")
@@ -60,8 +60,9 @@ object Viewer {
                 ).also { it.startAsViewer() }
             }
             "bye", "expired" -> end("The session has ended.")
-            "peer_lost" -> update { copy(linkUp = false) }
-            "peer_back" -> peer?.restart()
+            // Only the server connection dropped. The phones talk directly, so the session carries on.
+            "peer_lost" -> {}
+            "peer_back" -> peer?.restartIfDown()
             else -> peer?.onSignal(m)
         }
     }

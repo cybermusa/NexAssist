@@ -29,9 +29,14 @@ object Rtc {
     val egl: EglBase by lazy { EglBase.create() }
     private var made: PeerConnectionFactory? = null
 
+    // Built for remote control rather than films: show each picture the moment it arrives instead of
+    // buffering for smoothness, and don't let pictures queue up on the sending phone.
+    private const val LOW_DELAY =
+        "WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/WebRTC-Video-Pacing/factor:2.5,max_delay:300ms/"
+
     fun factory(c: Context): PeerConnectionFactory = made ?: run {
         PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(c.applicationContext).createInitializationOptions()
+            PeerConnectionFactory.InitializationOptions.builder(c.applicationContext).setFieldTrials(LOW_DELAY).createInitializationOptions()
         )
         PeerConnectionFactory.builder()
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, false))
@@ -73,12 +78,14 @@ class Peer(
             // Keep looking for better routes, so moving to another network doesn't end the session.
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             iceCandidatePoolSize = 1
+            iceConnectionReceivingTimeout = 5000 // mobile data often pauses for a few seconds
         },
         Observer(),
     ) ?: error("Could not create the connection")
 
     private val restartCheck = Runnable { if (!closed && !connected) restart() }
     private var connected = false
+    private val showLost = Runnable { if (!closed && !connected) onConnected(false) }
 
     fun startAsHost(track: VideoTrack) {
         channel = pc.createDataChannel("control", DataChannel.Init()).also(::listen)
@@ -115,6 +122,8 @@ class Peer(
         mainHandler.removeCallbacks(restartCheck)
         mainHandler.postDelayed(restartCheck, 6000)
     }
+
+    fun restartIfDown() { if (!connected) restart() }
 
     fun onSignal(msg: JSONObject) {
         if (closed) return
@@ -202,6 +211,7 @@ class Peer(
         closed = true
         mainHandler.removeCallbacks(statsTick)
         mainHandler.removeCallbacks(restartCheck)
+        mainHandler.removeCallbacks(showLost)
         channel?.unregisterObserver()
         channel?.dispose()
         pc.dispose()
@@ -229,13 +239,15 @@ class Peer(
                 PeerConnection.PeerConnectionState.CONNECTED -> {
                     connected = true
                     mainHandler.removeCallbacks(restartCheck)
+                    mainHandler.removeCallbacks(showLost)
                     onConnected(true)
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
                     connected = false
-                    onConnected(false)
+                    // Short gaps often heal without help, so don't interrupt the helper for them.
+                    mainHandler.postDelayed(showLost, 1500)
                     mainHandler.removeCallbacks(restartCheck)
-                    mainHandler.postDelayed(restartCheck, 2500) // short gaps often heal without help
+                    mainHandler.postDelayed(restartCheck, 2500)
                 }
                 PeerConnection.PeerConnectionState.FAILED -> {
                     connected = false

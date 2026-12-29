@@ -10,8 +10,8 @@ import kotlin.math.roundToInt
 object Picture {
     /** Short side in pixels, best first. Anything after the first is only for phones whose video chip can't do better. */
     private val steps = listOf(1080, 900, 720, 540)
-    const val MAX_BPS = 8_000_000
-    const val START_BPS = 3_000_000 // sharp from the first second instead of slowly improving
+    const val MAX_BPS = 5_000_000
+    const val START_BPS = 1_500_000 // more than this at the start clogs mobile links and delays everything
 
     fun size(w: Int, h: Int, fits: (Int, Int) -> Boolean): Pair<Int, Int> {
         val sizes = steps.map { side ->

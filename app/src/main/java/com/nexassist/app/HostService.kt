@@ -45,6 +45,7 @@ class HostService : Service() {
     private var capturer: ScreenCapturerAndroid? = null
     private var source: VideoSource? = null
     private var track: VideoTrack? = null
+    private var frames: SteadyFrames? = null
     private var textures: SurfaceTextureHelper? = null
     private var projection: Intent? = null
     private var viewerLimit = Int.MAX_VALUE to Int.MAX_VALUE
@@ -71,7 +72,7 @@ class HostService : Service() {
         current = this
         state.value = HostState(HostPhase.Connecting)
         foreground(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, "Waiting for your helper", "Keep NexAssist open and read them the code")
-        signal = Signal("client", onMessage = ::onSignal, onLink = { up -> update { copy(linkUp = up) } }, onFatal = ::end).also { it.start() }
+        signal = Signal("client", onMessage = ::onSignal, onLink = { up -> if (state.value.phase != HostPhase.Live) update { copy(linkUp = up) } }, onFatal = ::end).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         getSystemService(DisplayManager::class.java).registerDisplayListener(display, mainHandler)
     }
@@ -100,8 +101,9 @@ class HostService : Service() {
             "ready" -> startSharing(m)
             "expired" -> end("This code expired. Get a new one when your helper is ready.")
             "bye" -> end("The session has ended.")
-            "peer_lost" -> update { copy(linkUp = false) }
-            "peer_back" -> if (state.value.phase == HostPhase.Live) peer?.restart()
+            // Only the server connection dropped. The phones talk directly, so the session carries on.
+            "peer_lost" -> {}
+            "peer_back" -> peer?.restartIfDown()
             else -> peer?.onSignal(m)
         }
     }
@@ -133,7 +135,8 @@ class HostService : Service() {
         val cap = ScreenCapturerAndroid(data, object : MediaProjection.Callback() {
             override fun onStop() = onMain { if (capturer != null) end("Screen sharing was stopped.") }
         }).also { capturer = it }
-        cap.initialize(tex, this, src.capturerObserver)
+        val steady = SteadyFrames(src.capturerObserver, tex).also { it.paused = paused; frames = it }
+        cap.initialize(tex, this, steady)
         val (w, h) = captureSize()
         captureW = w
         captureH = h
@@ -170,7 +173,7 @@ class HostService : Service() {
                 val h = m.optInt("h")
                 if (w > 0 && h > 0) { viewerLimit = w to h; resize() }
             }
-            "pause" -> { paused = m.optBoolean("on"); tune() }
+            "pause" -> { paused = m.optBoolean("on"); frames?.paused = paused; tune() }
             else -> ControlService.instance?.perform(m)
         }
     }
@@ -265,6 +268,8 @@ class HostService : Service() {
         textures?.dispose()
         textures = null
         projection = null
+        frames = null
+        paused = false
     }
 
     private fun end(notice: String?) {
