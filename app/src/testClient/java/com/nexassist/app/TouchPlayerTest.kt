@@ -83,4 +83,23 @@ class TouchPlayerTest {
         assertEquals(2, strokes.size)
         assertArrayEquals(floatArrayOf(300f, 300f), point(strokes[1], false), 0f)
     }
+
+    @Test fun `the helper's taps are told apart from the owner's`() {
+        assertEquals(Long.MAX_VALUE, player.quietFor())
+        player.add("d", 10f, 10f)
+        assertEquals(0L, player.quietFor())
+        player.add("u", 10f, 10f)
+        Screen.finish(true)
+        Screen.finish(true)
+        assertTrue(player.quietFor() < 700)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1))
+        assertTrue(player.quietFor() > 700)
+    }
+
+    @Test fun `lifting takes the helper's finger off the screen`() {
+        player.add("d", 10f, 10f)
+        player.lift()
+        Screen.finish(true)
+        assertFalse(strokes.last().willContinue())
+    }
 }

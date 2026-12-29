@@ -36,6 +36,19 @@ class ControlService : AccessibilityService() {
         private set
     private val touch = TouchPlayer(this)
     private var active = false
+    /** While the owner is being asked something, only the owner's own finger counts. */
+    var held = false
+        set(on) {
+            if (on && !field) touch.lift()
+            field = on
+        }
+    private var card: PromptWindow? = null
+
+    /** Shows [prompt] above whatever app is open, or takes it away. */
+    fun show(prompt: Prompt?, helper: String) {
+        if (prompt == null) { card?.close(); card = null }
+        else (card ?: PromptWindow(this).also { card = it }).show(prompt, helper)
+    }
 
     override fun onServiceConnected() {
         instance = this
@@ -62,6 +75,8 @@ class ControlService : AccessibilityService() {
 
     fun endSession() {
         active = false
+        held = false
+        show(null, "")
         touch.reset()
         chip?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         chip = null
@@ -69,7 +84,7 @@ class ControlService : AccessibilityService() {
 
     /** [x] and [y] are pixels on the real screen. */
     fun touch(kind: String, x: Float, y: Float) {
-        if (active) touch.add(kind, x, y)
+        if (active && !held) touch.add(kind, x, y)
     }
 
     fun perform(msg: JSONObject) {
@@ -176,7 +191,7 @@ class ControlService : AccessibilityService() {
         }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = pill(0xF0131C2E.toInt())
+            background = pill(0xF2454B58.toInt())
             setPadding(dp(4), dp(4), dp(4), dp(4))
             addView(label)
             addView(stop)
@@ -206,6 +221,12 @@ class ControlService : AccessibilityService() {
         var instance: ControlService? = null
             private set
         val enabled = MutableStateFlow(false)
+
+        /**
+         * Whether a button in this app was pressed by the phone's owner. The helper's taps also reach
+         * our own buttons, and those must never open the microphone or give files away.
+         */
+        fun byOwner(): Boolean = (instance?.touch?.quietFor() ?: Long.MAX_VALUE) > 700
     }
 }
 
@@ -223,6 +244,17 @@ internal class TouchPlayer(private val service: AccessibilityService) {
     private var lastAt = 0L
     private var busy = false
     private var run = 0
+    private var endedAt = -1L
+
+    /** Milliseconds since the helper last touched the screen. */
+    fun quietFor(): Long = when {
+        busy || stroke != null || queue.isNotEmpty() -> 0
+        endedAt < 0 -> Long.MAX_VALUE
+        else -> SystemClock.uptimeMillis() - endedAt
+    }
+
+    /** Takes the helper's finger off the screen where it is. */
+    fun lift() { if (busy || stroke != null) add("u", lastX, lastY) }
 
     fun add(kind: String, x: Float, y: Float) {
         // Whole pixels: Android only continues a stroke that starts exactly where the last one ended.
@@ -231,6 +263,7 @@ internal class TouchPlayer(private val service: AccessibilityService) {
     }
 
     fun reset() {
+        if (busy || stroke != null) endedAt = SystemClock.uptimeMillis()
         queue.clear()
         stroke = null
         busy = false
@@ -275,6 +308,7 @@ internal class TouchPlayer(private val service: AccessibilityService) {
                 private fun done(ok: Boolean) {
                     if (mine != run) return
                     busy = false
+                    endedAt = SystemClock.uptimeMillis()
                     if (!ok) stroke = null
                     pump()
                 }

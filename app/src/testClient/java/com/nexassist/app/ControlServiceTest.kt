@@ -31,4 +31,15 @@ class ControlServiceTest {
         service.endSession()
         assertNull(service.chip)
     }
+
+    @Test fun `a question to the owner floats above other apps and goes away again`() {
+        begin(notifications = true)
+        val window = PromptWindow(service)
+        window.show(Prompt(), "Musa")
+        window.show(Prompt(Transfer(1, false, listOf("a.jpg"), 10)), "Musa")
+        window.close()
+        service.show(Prompt(), "Musa")
+        service.show(null, "")
+        service.endSession()
+    }
 }

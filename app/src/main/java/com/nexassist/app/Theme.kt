@@ -2,14 +2,16 @@
 
 package com.nexassist.app
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -19,32 +21,47 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF2453F0), onPrimary = Color.White,
-    primaryContainer = Color(0xFFE2E9FF), onPrimaryContainer = Color(0xFF12307F),
-    secondary = Color(0xFF0B7F6D), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD5F5EE), onSecondaryContainer = Color(0xFF07493F),
-    tertiaryContainer = Color(0xFFFFEFD2), onTertiaryContainer = Color(0xFF6B4200),
-    background = Color(0xFFF4F6FA), onBackground = Color(0xFF101828),
-    surface = Color.White, onSurface = Color(0xFF101828),
-    surfaceVariant = Color(0xFFEAEEF5), onSurfaceVariant = Color(0xFF505D73),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerLow = Color.White,
-    outline = Color(0xFFC3CBD9), outlineVariant = Color(0xFFE0E5EE),
-    error = Color(0xFFC9303A), onError = Color.White,
+/** The colours of the glass look. The app looks the same whether the phone is in light or dark mode. */
+internal class Look(
+    val top: Color, val bottom: Color, val glowA: Color, val glowB: Color,
+    val sheetTop: Color, val sheetBottom: Color,
+    val button: Color, val buttonEnd: Color, val onButton: Color,
+    val discTop: Color, val discBottom: Color, val onDisc: Color,
+    val muted: Color, val accent: Color, val tile: Color,
 )
 
-private val Dark = darkColorScheme(
-    primary = Color(0xFF7D9BFF), onPrimary = Color(0xFF08184A),
-    primaryContainer = Color(0xFF1D2F66), onPrimaryContainer = Color(0xFFDCE4FF),
-    secondary = Color(0xFF5EEAD4), onSecondary = Color(0xFF00382F),
-    secondaryContainer = Color(0xFF0E3B36), onSecondaryContainer = Color(0xFFB9F6EA),
-    tertiaryContainer = Color(0xFF40300F), onTertiaryContainer = Color(0xFFFFDFA6),
-    background = Color(0xFF0A101C), onBackground = Color(0xFFEDF1F8),
-    surface = Color(0xFF131C2E), onSurface = Color(0xFFEDF1F8),
-    surfaceVariant = Color(0xFF1C2739), onSurfaceVariant = Color(0xFFA3B0C6),
-    surfaceContainer = Color(0xFF131C2E), surfaceContainerHigh = Color(0xFF182337), surfaceContainerLow = Color(0xFF131C2E),
-    outline = Color(0xFF3A4860), outlineVariant = Color(0xFF243046),
-    error = Color(0xFFFF8088), onError = Color(0xFF4A050B),
+/** Clear glass over light smoke. */
+internal val Smoke = Look(
+    top = Color(0xFF666D7C), bottom = Color(0xFF393E4A), glowA = Color(0xFFA3ABBC), glowB = Color(0xFF7A8294),
+    sheetTop = Color(0xFF5B6271), sheetBottom = Color(0xFF454B58),
+    button = Color(0xFFFFFFFF), buttonEnd = Color(0xFFECEEF2), onButton = Color(0xFF16181E),
+    discTop = Color(0xFFFFFFFF), discBottom = Color(0xFFD5D9E1), onDisc = Color(0xFF2A2E38),
+    muted = Color(0xFFECEEF3), accent = Color.White, tile = Color(0xFF20232B),
+)
+
+/** The same glass, warmer, with pearl instead of white. */
+internal val Pearl = Look(
+    top = Color(0xFF6E6860), bottom = Color(0xFF3E3A34), glowA = Color(0xFFB0A797), glowB = Color(0xFF857D70),
+    sheetTop = Color(0xFF625C53), sheetBottom = Color(0xFF4B463F),
+    button = Color(0xFFFCF8EF), buttonEnd = Color(0xFFEFE4CD), onButton = Color(0xFF2A2417),
+    discTop = Color(0xFFFCF8EF), discBottom = Color(0xFFE6D8BB), onDisc = Color(0xFF3A3222),
+    muted = Color(0xFFF1EDE5), accent = Color(0xFFF7EBD0), tile = Color(0xFF25221D),
+)
+
+internal val LocalLook = staticCompositionLocalOf { Smoke }
+
+private fun Look.scheme() = darkColorScheme(
+    primary = accent, onPrimary = onButton,
+    primaryContainer = Color.White.copy(alpha = .22f), onPrimaryContainer = Color.White,
+    secondary = Color(0xFF9BEBC2), onSecondary = Color(0xFF00381F),
+    secondaryContainer = Color.White.copy(alpha = .2f), onSecondaryContainer = Color.White,
+    tertiaryContainer = Color(0xFF6A5732), onTertiaryContainer = Color(0xFFFFEFCB),
+    background = bottom, onBackground = Color.White,
+    surface = sheetBottom, onSurface = Color.White,
+    surfaceVariant = sheetTop, onSurfaceVariant = muted,
+    surfaceContainer = sheetBottom, surfaceContainerHigh = sheetTop, surfaceContainerLow = sheetBottom,
+    outline = Color.White.copy(alpha = .5f), outlineVariant = Color.White.copy(alpha = .24f),
+    error = Color(0xFFFFC9C4), onError = Color(0xFF5A0A06),
 )
 
 private fun manrope(w: FontWeight) = Font(R.font.manrope, w, variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)))
@@ -66,9 +83,10 @@ private val Type = Typography(
 )
 
 @Composable
-fun NexTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (dark) Dark else Light,
-    typography = Type,
-    shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(20.dp)),
-    content = content,
-)
+internal fun NexTheme(look: Look = Smoke, content: @Composable () -> Unit) = CompositionLocalProvider(LocalLook provides look) {
+    MaterialTheme(
+        colorScheme = remember(look) { look.scheme() },
+        typography = Type,
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(26.dp)),
+    ) { CompositionLocalProvider(LocalContentColor provides Color.White, content = content) }
+}

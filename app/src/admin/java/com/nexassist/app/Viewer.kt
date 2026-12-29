@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -57,7 +58,12 @@ object Viewer {
                     onVideo = { video.value = it },
                     onConnected = { up -> update { copy(phase = if (up) ViewerPhase.Live else phase, linkUp = up) } },
                     onStats = { update { copy(stats = it) } },
-                ).also { it.startAsViewer() }
+                    onFile = Share::onMessage,
+                ).also {
+                    Talk.attach(PhoneVoice(app, it), it::control)
+                    Share.attach(app, it)
+                    it.startAsViewer()
+                }
             }
             "bye", "expired" -> end("The session has ended.")
             // Only the server connection dropped. The phones talk directly, so the session carries on.
@@ -69,7 +75,15 @@ object Viewer {
 
     private fun onControl(m: JSONObject) {
         when (m.optString("a")) {
-            "open" -> Picture.decodeLimit()?.let { (w, h) -> send(JSONObject().put("a", "screen").put("w", w).put("h", h).put("fps", Picture.decodeFps())) }
+            "open" -> {
+                Picture.decodeLimit()?.let { (w, h) -> send(JSONObject().put("a", "screen").put("w", w).put("h", h).put("fps", Picture.decodeFps())) }
+                send(JSONObject().put("a", "caps").put("talk", true).put("files", true))
+            }
+            "caps" -> {
+                if (m.optBoolean("talk")) Talk.possible()
+                if (m.optBoolean("files")) Share.possible.value = true
+            }
+            "talk" -> Talk.onMessage(m)
             "state" -> update { copy(canControl = m.optBoolean("control")) }
         }
     }
@@ -87,6 +101,8 @@ object Viewer {
     fun end(notice: String?) {
         if (signal == null) return
         video.value = null
+        Talk.detach()
+        Share.detach()
         peer?.close()
         peer = null
         signal?.close(true)
@@ -94,6 +110,12 @@ object Viewer {
         runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         app.stopService(Intent(app, ViewerService::class.java))
         state.value = ViewerState(notice = notice)
+    }
+
+    /** The helper has just allowed the microphone. */
+    fun micAllowed() {
+        if (signal != null) runCatching { app.startService(Intent(app, ViewerService::class.java)) }
+        Talk.micAllowed()
     }
 
     fun clearNotice() = update { copy(notice = null) }
@@ -105,16 +127,15 @@ object Viewer {
     private inline fun update(f: ViewerState.() -> ViewerState) { state.value = state.value.f() }
 }
 
-/** Only keeps the app running while the helper switches to another app, such as a phone call. */
+/** Keeps the app running, and a call audible, while the helper switches to another app. */
 class ViewerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ServiceCompat.startForeground(
-            this, 3,
-            notification(CHANNEL_SESSION, "Support session open", "Tap to return to the other phone", ViewerActivity::class.java)
-                .setOngoing(true).build(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-        )
+        val n = notification(CHANNEL_SESSION, "Support session open", "Tap to return to the other phone", ViewerActivity::class.java).setOngoing(true).build()
+        val plain = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        // Android only lets a service use the microphone in the background if it says so while the app is on screen.
+        val mic = if (Build.VERSION.SDK_INT >= 30 && micAllowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        runCatching { ServiceCompat.startForeground(this, 3, n, plain or mic) }.onFailure { ServiceCompat.startForeground(this, 3, n, plain) }
         if (Viewer.state.value.phase == ViewerPhase.Idle) stopSelf()
         return START_NOT_STICKY
     }

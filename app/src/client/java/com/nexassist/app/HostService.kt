@@ -19,7 +19,12 @@ import android.view.Display
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.webrtc.RtpParameters
 import org.webrtc.ScreenCapturerAndroid
@@ -56,6 +61,8 @@ class HostService : Service() {
     private var paused = false
     private var captureW = 0
     private var captureH = 0
+    private val scope = MainScope()
+    private var type = 0
     private var thermal: PowerManager.OnThermalStatusChangedListener? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -66,6 +73,10 @@ class HostService : Service() {
             ACCEPT -> accept(intent)
             REJECT -> reject()
             STOP -> end(null)
+            // From the notification. The helper can open the notification panel too, so check whose tap it was.
+            YES -> if (ControlService.byOwner()) prompt(Talk.state.value, Share.list.value)?.let { yes(this, it) }
+            NO -> prompt(Talk.state.value, Share.list.value)?.let(::no)
+            MIC -> addMicrophone()
             else -> if (signal == null) stopSelf()
         }
         return START_NOT_STICKY
@@ -78,6 +89,29 @@ class HostService : Service() {
         signal = Signal("client", onMessage = ::onSignal, onLink = { up -> if (state.value.phase != HostPhase.Live) update { copy(linkUp = up) } }, onFatal = ::end).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         getSystemService(DisplayManager::class.java).registerDisplayListener(display, mainHandler)
+        scope.launch { combine(Talk.state, Share.list, front) { t, l, f -> prompt(t, l) to f }.distinctUntilChanged().collect { (p, f) -> ask(p, f) } }
+        scope.launch {
+            combine(Talk.state, state) { t, s -> (t.phase == TalkPhase.On) to (s.phase == HostPhase.Live) }.distinctUntilChanged().collect { (talking, live) ->
+                if (live) notify(SESSION_ID, session("Sharing your screen", if (talking) "You're talking with ${state.value.helper}" else sharing()))
+            }
+        }
+    }
+
+    private fun sharing() = "${state.value.helper} is helping. Tap Stop to end it."
+
+    /** Puts a question where the owner will see it: in the app, over other apps, or as a notification. */
+    private fun ask(p: Prompt?, inApp: Boolean) {
+        val control = ControlService.instance
+        control?.held = p != null
+        control?.show(p.takeIf { !inApp }, state.value.helper)
+        if (p == null || inApp || control != null) return getSystemService(NotificationManager::class.java).cancel(PROMPT_ID)
+        fun action(a: String, code: Int) = PendingIntent.getService(this, code, act(a), PendingIntent.FLAG_IMMUTABLE)
+        notify(
+            PROMPT_ID,
+            notification(CHANNEL_REQUEST, p.title(state.value.helper), p.detail(), MainActivity::class.java)
+                .setAutoCancel(true).setPriority(android.app.Notification.PRIORITY_HIGH)
+                .addAction(0, p.no, action(NO, 2)).addAction(0, p.yes, action(YES, 3)).build(),
+        )
     }
 
     private fun onSignal(m: JSONObject) {
@@ -116,7 +150,11 @@ class HostService : Service() {
         if (state.value.phase != HostPhase.Requested || data == null) return
         clearRequest()
         // Android requires this service type before screen capture may start.
-        foreground(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, "Sharing your screen", "${state.value.helper} is helping. Tap Stop to end it.")
+        // The microphone is declared here too, because Android refuses it later when the owner is in another app.
+        // It stays closed until the owner answers or starts a call.
+        val screen = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        val both = if (Build.VERSION.SDK_INT >= 30 && micAllowed()) screen or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else screen
+        runCatching { foreground(both, "Sharing your screen", sharing()) }.onFailure { foreground(screen, "Sharing your screen", sharing()) }
         projection = data
         update { copy(phase = HostPhase.Starting) }
         signal?.send(json("accept"))
@@ -154,7 +192,12 @@ class HostService : Service() {
             onControl = ::onControl,
             onConnected = { up -> update { copy(linkUp = up) }; if (up) tune() },
             onStats = { s -> Picture.weak(weak, s.sendBps).let { if (it != weak) { weak = it; tune() } } },
-        ).also { it.startAsHost(vt) }
+            onFile = Share::onMessage,
+        ).also {
+            Talk.attach(PhoneVoice(this, it), it::control)
+            Share.attach(this, it)
+            it.startAsHost(vt)
+        }
         update { copy(phase = HostPhase.Live, linkUp = false) }
         // If the screen went off, the helper would lose the picture and the phone would lock.
         @Suppress("DEPRECATION")
@@ -175,7 +218,12 @@ class HostService : Service() {
     private fun onControl(m: JSONObject) {
         val a = m.optString("a")
         when (a) {
-            "open" -> sendState()
+            "open" -> { sendState(); peer?.control(JSONObject().put("a", "caps").put("talk", true).put("files", true)) }
+            "caps" -> {
+                if (m.optBoolean("talk")) Talk.possible()
+                if (m.optBoolean("files")) { peer?.openFiles(); Share.possible.value = true }
+            }
+            "talk" -> Talk.onMessage(m)
             "d", "m", "u" -> toScreen(m)?.let { (x, y) -> ControlService.instance?.touch(a, x, y) }
             "screen" -> {
                 val w = m.optInt("w")
@@ -261,6 +309,8 @@ class HostService : Service() {
 
     private fun releaseMedia() {
         ControlService.instance?.endSession()
+        Talk.detach()
+        Share.detach()
         if (Build.VERSION.SDK_INT >= 29) thermal?.let { getSystemService(PowerManager::class.java).removeThermalStatusListener(it) }
         thermal = null
         peer?.close()
@@ -293,6 +343,7 @@ class HostService : Service() {
             state.value = HostState(notice = notice)
         }
         clearRequest()
+        getSystemService(NotificationManager::class.java).cancel(PROMPT_ID)
         current = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -300,21 +351,29 @@ class HostService : Service() {
 
     override fun onDestroy() {
         end(null)
+        scope.cancel()
         super.onDestroy()
     }
 
     private inline fun update(f: HostState.() -> HostState) { state.value = state.value.f() }
 
     private fun foreground(type: Int, title: String, text: String) {
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, HostService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE
-        )
-        ServiceCompat.startForeground(
-            this, SESSION_ID,
-            notification(CHANNEL_SESSION, title, text, MainActivity::class.java)
-                .setOngoing(true).addAction(0, "Stop", stop).build(),
-            type,
-        )
+        ServiceCompat.startForeground(this, SESSION_ID, session(title, text), type)
+        this.type = type
+    }
+
+    private fun session(title: String, text: String): android.app.Notification {
+        val stop = PendingIntent.getService(this, 1, act(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return notification(CHANNEL_SESSION, title, text, MainActivity::class.java).setOngoing(true).addAction(0, "Stop", stop).build()
+    }
+
+    /** The owner has just allowed the microphone while looking at the app, which is when Android lets a service claim it. */
+    private fun addMicrophone() {
+        val mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (state.value.phase == HostPhase.Live && Build.VERSION.SDK_INT >= 30 && type and mic == 0 && micAllowed()) {
+            runCatching { foreground(type or mic, "Sharing your screen", sharing()) }
+        }
+        Talk.micAllowed()
     }
 
     private fun notify(id: Int, n: android.app.Notification) =
@@ -327,10 +386,16 @@ class HostService : Service() {
         private const val ACCEPT = "accept"
         private const val REJECT = "reject"
         private const val STOP = "stop"
+        private const val YES = "yes"
+        private const val NO = "no"
+        private const val MIC = "mic"
         private const val SESSION_ID = 1
         private const val REQUEST_ID = 2
+        private const val PROMPT_ID = 4
 
         val state = MutableStateFlow(HostState())
+        /** Whether the owner is looking at this app right now. */
+        val front = MutableStateFlow(false)
         private var current: HostService? = null
 
         private fun Context.act(action: String, more: Intent.() -> Unit = {}) =
@@ -339,6 +404,24 @@ class HostService : Service() {
         fun start(c: Context) { ContextCompat.startForegroundService(c, c.act(START)) }
         fun reject(c: Context) { c.startService(c.act(REJECT)) }
         fun stop(c: Context) { if (current != null) c.startService(c.act(STOP)) }
+        fun micAllowed(c: Context) { if (current != null) c.startService(c.act(MIC)) }
+
+        /** Runs [action] only for the owner's own tap, never for one the helper made from their phone. */
+        fun byOwner(c: Context, action: () -> Unit) {
+            if (ControlService.byOwner()) action() else toast(c, "The owner of this phone has to tap this")
+        }
+
+        fun yes(c: Context, p: Prompt) {
+            if (p.file != null) Share.accept(p.file)
+            else {
+                Talk.answer()
+                // They can listen right away. The app then offers to turn the microphone on.
+                if (!c.micAllowed()) c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+
+        fun no(p: Prompt) { if (p.file != null) Share.stop(p.file) else Talk.hangUp() }
+
         fun accept(c: Context, result: Int, data: Intent?) {
             if (result == Activity.RESULT_OK && data != null) c.startService(c.act(ACCEPT) { putExtra("data", data) })
             else reject(c)
@@ -349,6 +432,7 @@ class HostService : Service() {
             val s = current ?: return
             if (state.value.phase != HostPhase.Live) return
             ControlService.instance?.beginSession(state.value.helper, s::stopFromChip)
+            s.ask(prompt(Talk.state.value, Share.list.value), front.value)
             s.sendState()
         }
     }

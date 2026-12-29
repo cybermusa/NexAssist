@@ -3,6 +3,7 @@ package com.nexassist.app
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -10,7 +11,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
@@ -23,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -42,8 +41,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent { NexTheme { Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Root() } } }
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
+        setContent { NexTheme { Backdrop { Root() } } }
     }
 
     override fun onResume() {
@@ -73,7 +72,7 @@ private fun GiveHelp(profile: () -> Unit) {
         if (v.phase == ViewerPhase.Starting) { code = ""; c.startActivity(Intent(c, ViewerActivity::class.java)) }
     }
     Page(null, null) {
-        Header { IconButton(profile) { Icon(Icons.Rounded.ManageAccounts, "Operator profile") } }
+        Header { RoundButton(Icons.Rounded.ManageAccounts, "Operator profile", 44.dp, onClick = profile) }
         if (v.phase == ViewerPhase.Idle) UpdateCard() // an update would end a running session
         Gap(24)
         v.notice?.let { Notice(it); Gap(16) }
@@ -119,8 +118,8 @@ private fun CodeField(code: String, onChange: (String) -> Unit, done: () -> Unit
                 repeat(6) { i ->
                     val here = i == code.length
                     Box(
-                        Modifier.weight(1f).height(64.dp).clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surface)
-                            .border(if (here) 2.dp else 1.dp, if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium),
+                        Modifier.weight(1f).height(64.dp).glass(MaterialTheme.shapes.medium, shadow = 8.dp)
+                            .then(if (here) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) { Text(code.getOrNull(i)?.toString().orEmpty(), style = MaterialTheme.typography.headlineMedium) }
                     if (i == 2) Spacer(Modifier.width(6.dp))
@@ -139,18 +138,20 @@ private fun Operator(back: (() -> Unit)?, saved: () -> Unit) {
         if (back == null) { Header(); UpdateCard(); Gap(24) }
         Text("Giving help needs the operator key, so strangers can't use your server. You enter it once on this phone.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(24)
-        OutlinedTextField(
-            name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true, shape = MaterialTheme.shapes.medium,
-            supportingText = { Text("The other person sees this name when you ask to connect.") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-        )
-        Gap(12)
-        OutlinedTextField(
-            key, { v -> key = v.filter { it in '!'..'~' }.take(200) }, Modifier.fillMaxWidth(), label = { Text("Operator key") }, singleLine = true, shape = MaterialTheme.shapes.medium,
-            supportingText = { Text("The password you chose when you set up the server. Don't share it with clients.") },
-            visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide key" else "Show key") } },
-        )
+        Panel {
+            OutlinedTextField(
+                name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+                supportingText = { Text("The other person sees this name when you ask to connect.") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            )
+            Gap(12)
+            OutlinedTextField(
+                key, { v -> key = v.filter { it in '!'..'~' }.take(200) }, Modifier.fillMaxWidth(), label = { Text("Operator key") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+                supportingText = { Text("The password you chose when you set up the server. Don't share it with clients.") },
+                visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide key" else "Show key") } },
+            )
+        }
         Gap(24)
         Primary("Save", enabled = name.isNotBlank() && key.length >= 12) {
             Prefs.operatorName = name.trim()

@@ -19,11 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,9 +32,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 internal fun Page(title: String?, onBack: (() -> Unit)?, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (onBack != null) Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Text(title.orEmpty(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        if (onBack != null) Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", 44.dp, onClick = onBack)
+            Text(title.orEmpty(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 14.dp))
             action()
         }
         Column(
@@ -47,40 +45,24 @@ internal fun Page(title: String?, onBack: (() -> Unit)?, action: @Composable () 
 }
 
 @Composable
-internal fun Panel(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.surface, content: @Composable ColumnScope.() -> Unit) =
-    Surface(
-        modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = color,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) { Column(Modifier.padding(20.dp), content = content) }
+internal fun Panel(modifier: Modifier = Modifier, tint: Color = Color.Unspecified, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp), tint).padding(20.dp), content = content)
 
 @Composable
-internal fun Primary(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = 54.dp), enabled, shape = MaterialTheme.shapes.medium) { Text(text) }
-
-@Composable
-internal fun Quiet(text: String, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) =
-    OutlinedButton(
-        onClick, modifier.fillMaxWidth().heightIn(min = 54.dp), shape = MaterialTheme.shapes.medium,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) { Text(text) }
-
-@Composable
-internal fun Notice(text: String, icon: ImageVector = Icons.Rounded.Info) = Surface(
-    color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-    shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
+internal fun Notice(text: String, icon: ImageVector = Icons.Rounded.Info) = Row(
+    Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), shadow = 8.dp).padding(16.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(icon, null, Modifier.size(20.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-    }
+    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
-internal fun Logo(size: Int) = Box(
-    Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.28f).dp)).background(Brush.linearGradient(listOf(colorResource(R.color.logo_start), colorResource(R.color.logo_end)))),
-    contentAlignment = Alignment.Center,
-) { Image(painterResource(R.drawable.ic_mark), null, Modifier.size((size * 0.68f).dp)) }
+internal fun Logo(size: Int) = RoundedCornerShape((size * 0.3f).dp).let { shape ->
+    Box(Modifier.size(size.dp).clip(shape).background(LocalLook.current.tile).border(1.dp, Color.White.copy(alpha = .2f), shape), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_mark), null, Modifier.size((size * 0.68f).dp))
+    }
+}
 
 @Composable
 internal fun Gap(h: Int) = Spacer(Modifier.height(h.dp))
@@ -115,7 +97,7 @@ internal fun UpdateCard() {
         is UpdateState.Failed -> u.r
     }
     Gap(16)
-    Panel(color = MaterialTheme.colorScheme.primaryContainer) {
+    Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.SystemUpdate, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Text("Version ${r.name} is available", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(start = 12.dp))

@@ -30,6 +30,9 @@ class ScreensTest {
 
     @After fun clean() {
         HostService.state.value = HostState()
+        Talk.state.value = TalkState()
+        Share.list.value = emptyList()
+        Share.possible.value = false
         Updater.state.value = UpdateState.None
     }
 
@@ -83,5 +86,41 @@ class ScreensTest {
         shot("consent-dark", dialog = true)
         HostService.state.value = HostState(HostPhase.Waiting, code = "482915")
         shot("code-dark")
+    }
+
+    private fun live() { HostService.state.value = HostState(HostPhase.Live, "482915", "Musa"); Share.possible.value = true }
+
+    @Test fun `talking in the app`() {
+        live()
+        Talk.state.value = TalkState(possible = true)
+        ui.onNodeWithText("Talk").assertIsDisplayed()
+        ui.onNodeWithText("Send files").assertIsDisplayed()
+        shot("live-ready")
+        Talk.state.value = TalkState(TalkPhase.Ringing, possible = true)
+        ui.onNodeWithText("Musa wants to talk with you").assertIsDisplayed()
+        ui.onNodeWithText("Answer").assertIsDisplayed()
+        shot("live-ringing", dialog = true)
+        Talk.state.value = TalkState(TalkPhase.On, possible = true, since = android.os.SystemClock.elapsedRealtime() - 83_000)
+        ui.onNodeWithContentDescription("Hang up").assertIsDisplayed()
+        shot("live-call")
+        Talk.state.value = Talk.state.value.copy(listenOnly = true)
+        ui.onNodeWithContentDescription("Allow mic").assertIsDisplayed()
+    }
+
+    @Test fun `a file has to be accepted`() {
+        live()
+        Share.list.value = listOf(Transfer(1, false, listOf("Helper.apk"), 7_300_000))
+        ui.onNodeWithText("Musa wants to send you a file").assertIsDisplayed()
+        ui.onNodeWithText("This includes an app.", substring = true).assertIsDisplayed()
+        shot("live-file", dialog = true)
+        Share.list.value = listOf(Transfer(1, false, listOf("How to pay.mp4"), 38_000_000, Stage.Done, 38_000_000), Transfer(2, true, listOf("bill.pdf", "photo.jpg"), 900_000, Stage.Moving, 450_000))
+        ui.onNodeWithText("Saved in Downloads. Tap to open.").performScrollTo().assertIsDisplayed()
+        shot("live-files")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h760dp-night-xhdpi") fun callDark() {
+        live()
+        Talk.state.value = TalkState(TalkPhase.On, possible = true, since = android.os.SystemClock.elapsedRealtime() - 83_000)
+        shot("live-call-dark")
     }
 }

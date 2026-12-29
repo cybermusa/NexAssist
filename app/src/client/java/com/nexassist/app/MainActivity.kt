@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -22,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,9 +41,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent { NexTheme { Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) { Root() } } }
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
+        setContent { NexTheme { Backdrop { Root() } } }
     }
+
+    override fun onStart() { super.onStart(); HostService.front.value = true }
+    override fun onStop() { HostService.front.value = false; super.onStop() }
 
     override fun onResume() {
         super.onResume()
@@ -67,10 +70,13 @@ private fun Root() {
 private fun GetHelp(s: HostState, guide: () -> Unit) {
     val c = LocalContext.current
     val control by ControlService.enabled.collectAsStateWithLifecycle()
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { HostService.start(c) }
+    val talk by Talk.state.collectAsStateWithLifecycle()
+    val files by Share.list.collectAsStateWithLifecycle()
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { HostService.start(c) }
     val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { HostService.accept(c, it.resultCode, it.data) }
     val start = {
-        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else HostService.start(c)
+        val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null)
+        permissions.launch(wanted.toTypedArray())
     }
     Page(null, null) {
         Header()
@@ -88,6 +94,8 @@ private fun GetHelp(s: HostState, guide: () -> Unit) {
                 Primary("Get my code", onClick = start)
                 Gap(20)
                 Notice("Only share a code with someone you contacted yourself. Never share it with a stranger who calls or messages you.", Icons.Rounded.Shield)
+                Gap(14)
+                Text("Android may ask about the microphone. It's only used if you choose to talk with your helper.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Gap(20)
                 Version()
             }
@@ -119,47 +127,67 @@ private fun GetHelp(s: HostState, guide: () -> Unit) {
                 Gap(20)
                 Quiet("Cancel") { HostService.stop(c) }
             }
-            HostPhase.Live -> {
-                Panel(color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Icon(Icons.AutoMirrored.Rounded.ScreenShare, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Gap(12)
-                    Text(if (s.linkUp) "${s.helper} is helping you" else "Connecting to ${s.helper}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Gap(4)
-                    Text(
-                        if (control) "They can see your screen and control this phone. You can leave this app and carry on." else "They can see your screen, but can't control it yet.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-                Gap(16)
-                if (!control) { ControlCard(false, guide); Gap(16) }
-                Button(
-                    { HostService.stop(c) }, Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = MaterialTheme.shapes.medium,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                ) { Text("Stop session") }
+            HostPhase.Live -> LiveSession(s, talk, control, guide)
+        }
+    }
+    val p = prompt(talk, files)
+    if (p != null) GlassDialog({}) { PromptBody(p, s.helper, { HostService.byOwner(c) { HostService.yes(c, p) } }, { HostService.no(p) }) }
+    if (s.phase == HostPhase.Requested) Ask(
+        "Let ${s.helper} help you?",
+        (if (control) "They will see everything on your screen and can tap, swipe and type on this phone." else "They will see everything on your screen.") +
+            " Hide anything private first. You can stop at any time.\n\nOn the next screen, choose to share your entire screen.",
+        yes = "Allow", no = "Decline", dismissible = false, top = { Logo(56) },
+        onYes = {
+            val m = c.getSystemService(MediaProjectionManager::class.java)
+            capture.launch(
+                if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                else m.createScreenCaptureIntent()
+            )
+        },
+        onNo = { HostService.reject(c) },
+    )
+}
+
+@Composable
+private fun LiveSession(s: HostState, talk: TalkState, control: Boolean, guide: () -> Unit) {
+    val c = LocalContext.current
+    val canSend by Share.possible.collectAsStateWithLifecycle()
+    var chosen by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    val call = rememberMic { HostService.micAllowed(c); Talk.call() }
+    val allowMic = rememberMic { if (c.micAllowed()) HostService.micAllowed(c) else c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }
+    val pick = rememberPicker { chosen = it }
+    val speaking = talk.phase == TalkPhase.Calling || talk.phase == TalkPhase.On
+    Panel {
+        if (speaking) CallCard(s.helper, talk, answer = {}, mute = { if (talk.muted) HostService.byOwner(c) { Talk.mute(false) } else Talk.mute(true) }, allowMic = { HostService.byOwner(c, allowMic) })
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(s.helper, Icons.Rounded.PhoneAndroid, 56.dp)
+            Column(Modifier.padding(start = 16.dp)) {
+                Text(if (s.linkUp) "${s.helper} is helping you" else "Connecting to ${s.helper}", style = MaterialTheme.typography.titleLarge)
+                Gap(2)
+                Text(
+                    if (control) "They can see your screen and control this phone. You can leave this app and carry on." else "They can see your screen, but can't control it yet.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
-    if (s.phase == HostPhase.Requested) AlertDialog(
-        onDismissRequest = {},
-        icon = { Logo(44) },
-        title = { Text("Let ${s.helper} help you?", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center) },
-        text = {
-            Text(
-                (if (control) "They will see everything on your screen and can tap, swipe and type on this phone." else "They will see everything on your screen.") +
-                    " Hide anything private first. You can stop at any time.\n\nOn the next screen, choose to share your entire screen.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        confirmButton = {
-            Button({
-                val m = c.getSystemService(MediaProjectionManager::class.java)
-                capture.launch(
-                    if (Build.VERSION.SDK_INT >= 34) m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-                    else m.createScreenCaptureIntent()
-                )
-            }, shape = MaterialTheme.shapes.medium) { Text("Allow") }
-        },
-        dismissButton = { TextButton({ HostService.reject(c) }) { Text("Decline") } },
+    talk.notice?.takeIf { !speaking }?.let { Gap(14); Notice(it) }
+    Gap(16)
+    if (talk.possible || canSend) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (talk.possible && !speaking) Quiet("Talk", Modifier.weight(1f), icon = Icons.Rounded.Call) { HostService.byOwner(c, call) }
+            if (canSend) Quiet("Send files", Modifier.weight(1f), icon = Icons.Rounded.AttachFile, onClick = pick)
+        }
+        Gap(16)
+    }
+    if (!control) { ControlCard(false, guide); Gap(16) }
+    Primary("Stop session", color = Red) { HostService.stop(c) }
+    Gap(20)
+    FileList({ t -> HostService.byOwner(c) { Share.accept(t) } })
+    if (chosen.isNotEmpty()) Ask(
+        if (chosen.size == 1) "Send this file to ${s.helper}?" else "Send ${chosen.size} files to ${s.helper}?",
+        "They'll get a copy and can keep it.", yes = "Send", no = "Cancel",
+        onYes = { HostService.byOwner(c) { Share.send(c, chosen); chosen = emptyList() } }, onNo = { chosen = emptyList() },
     )
 }
 

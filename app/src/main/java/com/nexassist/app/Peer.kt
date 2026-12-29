@@ -3,6 +3,8 @@ package com.nexassist.app
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
 import org.webrtc.CandidatePairChangeEvent
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
@@ -23,6 +25,7 @@ import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
 
 object Rtc {
@@ -38,7 +41,13 @@ object Rtc {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(c.applicationContext).setFieldTrials(LOW_DELAY).createInitializationOptions()
         )
+        // The phone's own echo canceller, so two loudspeakers next to two microphones don't whistle.
+        val sound = JavaAudioDeviceModule.builder(c.applicationContext)
+            .setUseHardwareAcousticEchoCanceler(JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported())
+            .setUseHardwareNoiseSuppressor(JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported())
+            .createAudioDeviceModule()
         PeerConnectionFactory.builder()
+            .setAudioDeviceModule(sound)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, false))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
@@ -48,7 +57,7 @@ object Rtc {
 
 data class LinkStats(val rttMs: Int, val relayed: Boolean, val fps: Int, val sendBps: Int = 0)
 
-/** One direct phone-to-phone connection: screen video one way, control messages both ways. */
+/** One direct phone-to-phone connection: screen video one way; voice, files and control messages both ways. */
 class Peer(
     context: Context,
     ice: JSONArray,
@@ -58,15 +67,21 @@ class Peer(
     private val onVideo: (VideoTrack) -> Unit = {},
     private val onConnected: (Boolean) -> Unit,
     private val onStats: (LinkStats) -> Unit = {},
-) {
+    private val onFile: (bytes: ByteArray, binary: Boolean) -> Unit = { _, _ -> },
+) : FileWire {
     private val factory = Rtc.factory(context)
     private var channel: DataChannel? = null
-    private var closed = false
+    @Volatile private var closed = false
     private var hasRemote = false
     private var making = false
     private val early = ArrayList<IceCandidate>()
     var sender: RtpSender? = null
         private set
+    private var voice: RtpTransceiver? = null
+    private var micSource: AudioSource? = null
+    private var mic: AudioTrack? = null
+    private var files: DataChannel? = null
+    private val filesLock = Any()
     private var countedBytes = 0L
     private var unsentBytes = 0L
     private var ticks = 0
@@ -83,6 +98,8 @@ class Peer(
         Observer(),
     ) ?: error("Could not create the connection")
 
+    init { pc.setAudioPlayout(false) } // silent until a call is answered
+
     private val restartCheck = Runnable { if (!closed && !connected) restart() }
     private var connected = false
     private val showLost = Runnable { if (!closed && !connected) onConnected(false) }
@@ -95,12 +112,63 @@ class Peer(
         val codecs = factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
         fun rank(c: RtpCapabilities.CodecCapability) = when (c.name.uppercase()) { "H264" -> 0; "VP8" -> 1; "VP9", "AV1", "H265" -> 9; else -> 2 }
         runCatching { tx.setCodecPreferences(codecs.filter { rank(it) < 9 }.sortedBy(::rank)) }
+        // The voice line is there from the start but carries nothing, so answering a call is instant.
+        voice = pc.addTransceiver(
+            MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+        )
         pc.setBitrate(null, Picture.START_BPS, Picture.MAX_BPS)
         offer(false)
         startStats()
     }
 
     fun startAsViewer() = startStats()
+
+    /** Turns the sound of a call on or off. */
+    fun sound(on: Boolean) { if (!closed) pc.setAudioPlayout(on) }
+
+    /** The microphone is open only while this is on. Detaching the track is what releases it. */
+    fun mic(on: Boolean) {
+        val sender = voice?.sender ?: return
+        if (closed) return
+        if (!on) { sender.setTrack(null, false); return }
+        val track = mic ?: run {
+            val wanted = MediaConstraints().apply {
+                for (k in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter"))
+                    mandatory.add(MediaConstraints.KeyValuePair(k, "true"))
+            }
+            val source = factory.createAudioSource(wanted).also { micSource = it }
+            factory.createAudioTrack("voice", source).also { mic = it }
+        }
+        sender.setTrack(track, false)
+        runCatching {
+            val p = sender.parameters
+            p.encodings.forEach { it.maxBitrateBps = 40_000; it.networkPriority = org.webrtc.Priority.HIGH }
+            sender.parameters = p
+        }
+    }
+
+    /** Only once the other phone says it knows about files: older versions would mix this up with the control channel. */
+    fun openFiles() {
+        if (closed || !host || files != null) return
+        listenFiles(pc.createDataChannel("files", DataChannel.Init()))
+    }
+
+    private fun listenFiles(ch: DataChannel) {
+        synchronized(filesLock) { files = ch }
+        ch.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previous: Long) {}
+            override fun onStateChange() {}
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                val bytes = ByteArray(buffer.data.remaining()).also(buffer.data::get)
+                if (!closed) onFile(bytes, buffer.binary)
+            }
+        })
+    }
+
+    override fun send(bytes: ByteArray, binary: Boolean): Boolean = synchronized(filesLock) {
+        val ch = files ?: return false
+        !closed && ch.state() == DataChannel.State.OPEN && ch.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), binary))
+    }
 
     private fun offer(restart: Boolean) {
         if (closed || making) return
@@ -130,6 +198,8 @@ class Peer(
         when (msg.optString("t")) {
             "offer" -> if (!host) pc.setRemoteDescription(sdp {
                 flushEarly()
+                if (voice == null) voice = pc.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
+                    ?.also { it.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV }
                 pc.createAnswer(sdp { desc ->
                     pc.setLocalDescription(sdp { signal.send(json("answer", "sdp" to desc!!.description)) }, desc)
                 }, MediaConstraints())
@@ -195,7 +265,7 @@ class Peer(
         if (mine) unsentBytes += total - countedBytes
         countedBytes = total
         if (++ticks % 15 == 0) reportUsage()
-        val fps = all.values.firstOrNull { it.type == "inbound-rtp" }?.members?.get("framesPerSecond") as? Number
+        val fps = all.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }?.members?.get("framesPerSecond") as? Number
         val rtt = ((pair["currentRoundTripTime"] as? Number)?.toDouble() ?: 0.0) * 1000
         onStats(LinkStats(rtt.toInt(), mine || type("remoteCandidateId") == "relay", fps?.toInt() ?: 0, (pair["availableOutgoingBitrate"] as? Number)?.toInt() ?: 0))
     }
@@ -214,7 +284,13 @@ class Peer(
         mainHandler.removeCallbacks(showLost)
         channel?.unregisterObserver()
         channel?.dispose()
+        synchronized(filesLock) {
+            files?.let { it.unregisterObserver(); it.dispose() }
+            files = null
+        }
         pc.dispose()
+        mic?.dispose()
+        micSource?.dispose()
     }
 
     private fun sdp(ok: (SessionDescription?) -> Unit) = object : SdpObserver {
@@ -260,6 +336,7 @@ class Peer(
 
         override fun onDataChannel(ch: DataChannel) = onMain {
             if (closed) return@onMain
+            if (ch.label() == "files") return@onMain listenFiles(ch)
             channel = ch
             listen(ch)
             if (ch.state() == DataChannel.State.OPEN) onControl(JSONObject().put("a", "open"))

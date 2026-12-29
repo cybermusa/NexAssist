@@ -1,16 +1,26 @@
 package com.nexassist.app
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.MotionEvent
+import android.view.SurfaceView
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,19 +38,25 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.webrtc.EglBase
+import org.webrtc.GlRectDrawer
 import org.webrtc.RendererCommon
-import org.webrtc.SurfaceViewRenderer
+import org.webrtc.SurfaceEglRenderer
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 
 class ViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Some phones slow their screen down for video. The fastest rate shows each picture sooner.
         ContextCompat.getDisplayOrDefault(this).let { d ->
@@ -49,7 +65,7 @@ class ViewerActivity : ComponentActivity() {
             window.attributes = window.attributes.apply { preferredDisplayModeId = (best ?: now).modeId }
         }
         setContent {
-            NexTheme(dark = true) {
+            NexTheme {
                 val s by Viewer.state.collectAsStateWithLifecycle()
                 LaunchedEffect(s.phase) { if (s.phase == ViewerPhase.Idle) finish() }
                 Session(s)
@@ -63,58 +79,128 @@ class ViewerActivity : ComponentActivity() {
 
 @Composable
 private fun Session(s: ViewerState) {
+    val c = LocalContext.current
     val track by Viewer.video.collectAsStateWithLifecycle()
+    val talk by Talk.state.collectAsStateWithLifecycle()
+    val files by Share.list.collectAsStateWithLifecycle()
     var aspect by remember { mutableFloatStateOf(0f) }
     var typing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var showCall by remember { mutableStateOf(false) }
+    var showFiles by remember { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val fingers = remember { Fingers(Viewer::touch) { zoom = it } }
     BackHandler { if (typing) typing = false else leaving = true }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF05080F)).safeDrawingPadding()) {
-        TopBar(s) { leaving = true }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            track?.let { t ->
-                key(t) { RemoteScreen(t, if (aspect > 0) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1) else Modifier.fillMaxSize()) { aspect = it } }
-            }
-            if (!s.linkUp || s.phase != ViewerPhase.Live || aspect == 0f) Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val call = rememberMic { Viewer.micAllowed(); Talk.call() }
+    val answer = rememberMic { Viewer.micAllowed(); Talk.answer() }
+    val allowMic = rememberMic { if (c.micAllowed()) Viewer.micAllowed() else c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))) }
+    val pick = rememberPicker { Share.send(c, it); showFiles = true }
+    // The call has just been answered, so get out of the way of their screen.
+    LaunchedEffect(talk.phase) { showCall = talk.phase == TalkPhase.Calling || talk.phase == TalkPhase.Ringing }
+    (c as? ComponentActivity)?.volumeControlStream = if (talk.phase == TalkPhase.On) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
+
+    Backdrop {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            TopBar(
+                s, talk, files,
+                call = { if (talk.phase == TalkPhase.Off) call() else showCall = true },
+                share = { showFiles = true }, end = { leaving = true },
+            )
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                track?.let { t ->
+                    key(t) { RemoteScreen(t, fingers, if (aspect > 0) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1) else Modifier.fillMaxSize()) { aspect = it } }
+                }
+                if (!s.linkUp || s.phase != ViewerPhase.Live || aspect == 0f) Row(
+                    Modifier.glass(RoundedCornerShape(24.dp), solid = .9f).padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(if (s.linkUp) "Opening their screen" else if (aspect == 0f) "Connecting" else "Reconnecting", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
                 }
+                if (zoom > 1f) Row(
+                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).glass(CircleShape, solid = .86f, shadow = 6.dp).clickable(onClickLabel = "Show the whole screen") { fingers.zoom.reset() }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("%.1fx".format(java.util.Locale.US, zoom), style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.ZoomOutMap, "Show the whole screen", Modifier.padding(start = 8.dp).size(18.dp))
+                }
             }
+            val asking = talk.phase == TalkPhase.Calling || files.any { it.mine && it.stage == Stage.Asking }
+            val hint = when {
+                !s.canControl -> "View only. Ask them to turn on remote control in NexAssist."
+                asking -> "They have to answer this themselves, so your touch is paused until they do."
+                else -> null
+            }
+            if (hint != null) Text(
+                hint, Modifier.fillMaxWidth().padding(horizontal = 8.dp).glass(RoundedCornerShape(18.dp), MaterialTheme.colorScheme.tertiaryContainer, solid = .5f, shadow = 0.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            if (typing) TypeBar { typing = false } else Controls(s) { typing = true }
         }
-        if (!s.canControl) Text(
-            "View only. Ask them to turn on remote control in NexAssist.",
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 16.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
-        )
-        if (typing) TypeBar { typing = false } else Controls(s) { typing = true }
     }
 
-    if (leaving) AlertDialog(
-        onDismissRequest = { leaving = false },
-        title = { Text("End this session?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("You'll need a new code to connect again.", style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = { TextButton({ leaving = false; Viewer.end(null) }) { Text("End session", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ leaving = false }) { Text("Stay") } },
+    if (leaving) Ask(
+        "End this session?", "You'll need a new code to connect again.", yes = "End session", no = "Stay", danger = true,
+        onYes = { leaving = false; Viewer.end(null) }, onNo = { leaving = false },
     )
+    if (showCall && talk.phase != TalkPhase.Off) GlassDialog({ if (talk.phase != TalkPhase.Ringing) showCall = false }) { CallCard("", talk, answer, { Talk.mute(!talk.muted) }, allowMic) }
+    else if (talk.phase == TalkPhase.Off && talk.notice != null) LaunchedEffect(talk.notice) { toast(c, talk.notice.orEmpty()); Talk.clearNotice() }
+    if (showFiles) FilesDialog(Share::accept, pick) { showFiles = false }
+    else files.lastOrNull { !it.mine && it.stage == Stage.Asking }?.let { t ->
+        Ask(
+            if (t.names.size == 1) "They want to send you a file" else "They want to send you ${t.names.size} files", offerText(t), yes = "Accept", no = "Decline", dismissible = false,
+            onYes = { Share.accept(t); showFiles = true }, onNo = { Share.stop(t) },
+        )
+    }
 }
 
 @Composable
-private fun TopBar(s: ViewerState, end: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically,
+private fun TopBar(s: ViewerState, talk: TalkState, files: List<Transfer>, call: () -> Unit, share: () -> Unit, end: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
 ) {
     val rtt = s.stats?.rttMs ?: 0
     val color = when { !s.linkUp || s.stats == null -> Color(0xFF8391A8); rtt < 150 -> Color(0xFF3DD68C); rtt < 350 -> Color(0xFFFFC53D); else -> Color(0xFFFF8088) }
-    Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-    Text(
-        if (!s.linkUp || s.stats == null) "Connecting" else "$rtt ms, ${if (s.stats.relayed) "relay" else "direct"}, ${s.stats.fps} fps",
-        Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    TextButton(end) { Text("End", color = MaterialTheme.colorScheme.error) }
+    Row(Modifier.weight(1f)) {
+        Row(Modifier.height(40.dp).glass(CircleShape, shadow = 0.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Text(
+                when {
+                    !s.linkUp || s.stats == null -> "Connecting"
+                    talk.phase == TalkPhase.On -> "$rtt ms, ${s.stats.fps} fps" // the call timer needs the room
+                    else -> "$rtt ms, ${if (s.stats.relayed) "relay" else "direct"}, ${s.stats.fps} fps"
+                },
+                Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (talk.possible) when (talk.phase) {
+        TalkPhase.Off -> RoundButton(Icons.Rounded.Call, "Talk", enabled = s.linkUp, onClick = call)
+        TalkPhase.On -> Row(
+            Modifier.height(40.dp).paint(Green, CircleShape).clickable(onClickLabel = "Open the call", onClick = call).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (talk.muted || talk.listenOnly) Icons.Rounded.MicOff else Icons.Rounded.Call, null, Modifier.size(17.dp), tint = Color.White)
+            Text(callTime(talk.since), Modifier.padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        }
+        else -> RoundButton(Icons.Rounded.Call, "Calling", color = Green, onClick = call)
+    }
+    val canSend by Share.possible.collectAsStateWithLifecycle()
+    if (canSend) {
+        val moving = files.firstOrNull { it.stage == Stage.Moving }
+        Box(contentAlignment = Alignment.Center) {
+            RoundButton(Icons.Rounded.AttachFile, "Files", enabled = s.linkUp, onClick = share)
+            if (moving != null) CircularProgressIndicator({ if (moving.total > 0) moving.moved.toFloat() / moving.total else .3f }, Modifier.size(40.dp), strokeWidth = 2.5.dp, trackColor = Color.Transparent)
+        }
+    }
+    Row(Modifier.height(40.dp).paint(Red, CircleShape).clickable(onClick = end).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("End", color = Color.White, style = MaterialTheme.typography.labelLarge)
+    }
 }
 
 @Composable
-private fun Controls(s: ViewerState, type: () -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), Arrangement.SpaceEvenly) {
+private fun Controls(s: ViewerState, type: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).glass(RoundedCornerShape(26.dp), shadow = 0.dp).padding(horizontal = 4.dp), Arrangement.SpaceEvenly,
+) {
     val on = s.canControl && s.linkUp
     Ctl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", on) { Viewer.key("back") }
     Ctl(Icons.Rounded.RadioButtonUnchecked, "Home", on) { Viewer.key("home") }
@@ -126,7 +212,7 @@ private fun Controls(s: ViewerState, type: () -> Unit) = Row(Modifier.fillMaxWid
 
 @Composable
 private fun RowScope.Ctl(icon: ImageVector, label: String, on: Boolean, click: () -> Unit) =
-    TextButton(click, Modifier.weight(1f), on, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(vertical = 8.dp)) {
+    TextButton(click, Modifier.weight(1f), on, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(vertical = 7.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(22.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -139,7 +225,7 @@ private fun TypeBar(close: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val send = { if (text.isNotEmpty()) { Viewer.text(text); text = "" } }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).glass(RoundedCornerShape(26.dp), shadow = 0.dp).padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 text, { text = it }, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Type here, then send") },
@@ -156,37 +242,69 @@ private fun TypeBar(close: () -> Unit) {
     }
 }
 
-@SuppressLint("ClickableViewAccessibility")
 @Composable
-private fun RemoteScreen(track: VideoTrack, modifier: Modifier, onAspect: (Float) -> Unit) {
-    AndroidView(
-        modifier = modifier,
-        factory = { c ->
-            SurfaceViewRenderer(c).apply {
-                init(Rtc.egl.eglBaseContext, object : RendererCommon.RendererEvents {
-                    override fun onFirstFrameRendered() {}
-                    override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
-                        val a = if (rotation % 180 == 0) w.toFloat() / h else h.toFloat() / w
-                        onMain { onAspect(a) }
-                    }
-                })
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(false) // draw at full screen resolution, so text stays crisp
-                track.addSink(this)
-                var sentAt = 0L
-                setOnTouchListener { v, e ->
-                    val x = (e.x / v.width).coerceIn(0f, 1f)
-                    val y = (e.y / v.height).coerceIn(0f, 1f)
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> { sentAt = e.eventTime; Viewer.touch("d", x, y) }
-                        // 60 to 90 points a second, depending on the screen, feels live without flooding a weak network.
-                        MotionEvent.ACTION_MOVE -> if (e.eventTime - sentAt >= 10) { sentAt = e.eventTime; Viewer.touch("m", x, y) }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Viewer.touch("u", x, y)
-                    }
-                    true
-                }
+private fun RemoteScreen(track: VideoTrack, fingers: Fingers, modifier: Modifier, onAspect: (Float) -> Unit) = AndroidView(
+    modifier = modifier,
+    factory = { c -> RemoteView(c, fingers, onAspect).also { track.addSink(it.picture) } },
+    onRelease = { v -> runCatching { track.removeSink(v.picture) }; v.picture.release() },
+)
+
+/** Their screen, and the fingers on it. */
+@SuppressLint("ViewConstructor")
+private class RemoteView(c: Context, private val fingers: Fingers, onAspect: (Float) -> Unit) : FrameLayout(c) {
+    val picture = PictureView(c) { fingers.zoom.reset(); onAspect(it) }
+
+    init {
+        addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        picture.pivotX = 0f
+        picture.pivotY = 0f
+        fingers.zoom.onChange = { z ->
+            picture.scaleX = z.scale
+            picture.scaleY = z.scale
+            picture.translationX = z.x
+            picture.translationY = z.y
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = fingers.zoom.size(w.toFloat(), h.toFloat())
+    override fun onDetachedFromWindow() { fingers.zoom.onChange = {}; super.onDetachedFromWindow() }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val up = e.actionMasked == MotionEvent.ACTION_POINTER_UP
+        val at = (0 until e.pointerCount).filter { !(up && it == e.actionIndex) }.map { e.getX(it) to e.getY(it) }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> fingers.down(at[0].first, at[0].second, e.eventTime)
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> fingers.count(at)
+            MotionEvent.ACTION_MOVE -> fingers.move(at, e.eventTime)
+            MotionEvent.ACTION_UP -> fingers.up(e.x, e.y)
+            MotionEvent.ACTION_CANCEL -> fingers.up(e.x, e.y)
+        }
+        return true
+    }
+}
+
+/**
+ * Draws the video at its own full size and lets the display chip fit it to the screen, so zooming in
+ * shows the detail that is really there and costs nothing extra.
+ */
+@SuppressLint("ViewConstructor")
+private class PictureView(c: Context, onAspect: (Float) -> Unit) : SurfaceView(c), VideoSink {
+    private val renderer = SurfaceEglRenderer("their screen")
+
+    init {
+        renderer.init(Rtc.egl.eglBaseContext, object : RendererCommon.RendererEvents {
+            override fun onFirstFrameRendered() {}
+            override fun onFrameResolutionChanged(w: Int, h: Int, rotation: Int) {
+                val turned = rotation % 180 != 0
+                val pw = if (turned) h else w
+                val ph = if (turned) w else h
+                onMain { holder.setFixedSize(pw, ph); onAspect(pw.toFloat() / ph) }
             }
-        },
-        onRelease = { v -> runCatching { track.removeSink(v) }; v.release() },
-    )
+        }, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        holder.addCallback(renderer)
+    }
+
+    override fun onFrame(frame: VideoFrame) = renderer.onFrame(frame)
+    fun release() = renderer.release()
 }
