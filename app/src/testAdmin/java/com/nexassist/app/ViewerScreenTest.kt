@@ -37,9 +37,9 @@ class ViewerScreenTest {
         File("build/screens/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun `all keys are on screen during a session`() {
+    @Test fun `the helper has the control buttons`() {
         ui.onNodeWithText("13 ms, direct, 60 fps").assertIsDisplayed()
-        for (k in listOf("Back", "Home", "Recents", "Type", "Alerts", "Panel")) ui.onNodeWithText(k).assertIsDisplayed().assertIsEnabled()
+        for (k in listOf("Back", "Home", "Recents", "Apps", "UI", "Type", "Alerts")) ui.onNodeWithText(k).assertIsDisplayed().assertIsEnabled()
         shot("viewer")
         ui.onNodeWithText("End").performClick()
         ui.onNodeWithText("End this session?").assertIsDisplayed()
@@ -49,5 +49,6 @@ class ViewerScreenTest {
         Viewer.state.value = live.copy(canControl = false)
         ui.onNodeWithText("View only. Ask them to turn on remote control in NexAssist.").assertIsDisplayed()
         ui.onNodeWithText("Home").assertIsNotEnabled()
+        ui.onNodeWithText("Apps").assertIsNotEnabled()
     }
 }

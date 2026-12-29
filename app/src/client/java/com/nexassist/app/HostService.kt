@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.RtpParameters
 import org.webrtc.ScreenCapturerAndroid
@@ -185,8 +186,37 @@ class HostService : Service() {
                 tune()
             }
             "pause" -> { paused = m.optBoolean("on"); frames?.paused = paused; tune() }
+            "apps" -> sendApps()
+            "launch" -> {
+                val pkg = m.optString("p")
+                val ok = ControlService.instance?.launchApp(pkg) ?: false
+                peer?.control(JSONObject().put("a", "launched").put("p", pkg).put("ok", ok))
+            }
+            "ui" -> sendUiTree()
             else -> ControlService.instance?.perform(m)
         }
+    }
+
+    private fun sendApps() {
+        val list = ControlService.instance?.listApps().orEmpty()
+        peer?.control(JSONObject().put("a", "apps_start").put("total", list.size))
+        for (chunk in list.chunked(40)) {
+            val arr = JSONArray()
+            for ((pkg, name) in chunk) {
+                arr.put(JSONObject().put("p", pkg).put("n", name.take(60)))
+            }
+            peer?.control(JSONObject().put("a", "apps_chunk").put("items", arr))
+        }
+        peer?.control(JSONObject().put("a", "apps_end"))
+    }
+
+    private fun sendUiTree() {
+        val cs = ControlService.instance ?: run {
+            peer?.control(JSONObject().put("a", "ui").put("pkg", "").put("nodes", JSONArray()))
+            return
+        }
+        val (w, h) = displaySize()
+        peer?.control(cs.uiTree(w, h))
     }
 
     private fun sendState() {
