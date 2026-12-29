@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+node_modules/
+.wrangler/
+.dev.vars
+*.jks
+*.keystore
+keystore.properties
+*.apk

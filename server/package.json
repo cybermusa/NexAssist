@@ -1,0 +1,19 @@
+{
+  "name": "nexassist-signal",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/e2e.mjs"
+  },
+  "devDependencies": { "wrangler": "^4.0.0", "ws": "^8.18.0" },
+  "cloudflare": {
+    "bindings": {
+      "OPERATOR_KEY": { "description": "A long private password (at least 12 characters). You type it once in the app under Give help. Never give it to clients." },
+      "TURN_KEY_ID": { "description": "Cloudflare Realtime TURN key ID. Enter none to run without a relay." },
+      "TURN_KEY_API_TOKEN": { "description": "API token shown when the TURN key was created. Enter none to run without a relay." }
+    }
+  }
+}
