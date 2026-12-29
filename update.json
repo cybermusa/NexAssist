@@ -1,11 +1,11 @@
 {
-  "versionCode": 8,
-  "versionName": "1.1.0",
-  "notes": "NexAssist is now two apps. This one is only for getting help. If you give help, install NexAssist Admin from the same download page.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.0.apk",
-  "sha256": "8f766c0207613c52f14f99177372e08c44a37844595f42050796af6203162597",
+  "versionCode": 9,
+  "versionName": "1.2.0",
+  "notes": "Test build. New: open an app on their phone, a list of on-screen buttons to tap, and scroll up/down. Install on both phones.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.2.0.apk",
+  "sha256": "93164f3cfd1b3c1ae13986a010004abba08ed7f2da43f4ac8b1f3e4eb7f59b47",
   "arm64": {
-    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.1.0-arm64.apk",
-    "sha256": "49e058450655c279b6ef2adf06f5b880fb6adaca76b0f1ef03eafc2dc844d97c"
+    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-1.2.0-arm64.apk",
+    "sha256": "97dea637820c65ccdaa2dbc052f21b94621ba903a42846c304108d1cbd8ae291"
   }
 }
