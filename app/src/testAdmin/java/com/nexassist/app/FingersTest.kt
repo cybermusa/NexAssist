@@ -55,6 +55,22 @@ class FingersTest {
         assertEquals(.3f, sent[0].second, .001f)
     }
 
+    @Test fun `the space beside the picture belongs to it only when zoomed in`() {
+        assertTrue(f.zoom.covers(0f, 0f) && f.zoom.covers(1000f, 2000f))
+        assertTrue(!f.zoom.covers(-50f, 1000f) && !f.zoom.covers(1050f, 1000f))
+        pinch(200f, 400f)
+        assertTrue(f.zoom.covers(-50f, 1000f) && f.zoom.covers(1050f, 1000f))
+        assertEquals(.225f, f.zoom.toPicture(-50f, 1000f).first, .001f)
+    }
+
+    @Test fun `a pinch that starts beside the picture still zooms`() {
+        f.count(listOf(-50f to 1000f, 150f to 1000f))
+        f.move(listOf(-150f to 1000f, 250f to 1000f), 20)
+        f.up(250f, 1000f)
+        assertEquals(2f, scale, .001f)
+        assertEquals("", kinds())
+    }
+
     @Test fun `two fingers move the zoomed picture, but not past its edge`() {
         pinch(200f, 400f)
         f.down(400f, 1000f, 0)

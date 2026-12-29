@@ -17,7 +17,7 @@ class Zoom {
         set(f) { field = f; f(this) }
     internal var onScale: (Float) -> Unit = {}
 
-    fun size(w: Float, h: Float) { this.w = w.coerceAtLeast(1f); this.h = h.coerceAtLeast(1f); reset() }
+    fun size(w: Float, h: Float) { if (w == this.w && h == this.h) return; this.w = w.coerceAtLeast(1f); this.h = h.coerceAtLeast(1f); reset() }
     fun reset() = set(1f, 0f, 0f)
 
     /** Moves and grows the picture so the spot under the fingers stays under them. */
@@ -28,6 +28,9 @@ class Zoom {
 
     /** Almost back to normal means normal. */
     fun settle() { if (scale < 1.08f) reset() }
+
+    /** Whether a point is on the picture rather than beside it. */
+    fun covers(px: Float, py: Float) = px in x..x + w * scale && py in y..y + h * scale
 
     /** Where a point in the view is on their screen, from 0 to 1. */
     fun toPicture(px: Float, py: Float) = ((px - x) / scale / w).coerceIn(0f, 1f) to ((py - y) / scale / h).coerceIn(0f, 1f)

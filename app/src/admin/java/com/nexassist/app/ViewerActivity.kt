@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.WindowManager
@@ -34,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -109,7 +111,7 @@ private fun Session(s: ViewerState) {
             )
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 track?.let { t ->
-                    key(t) { RemoteScreen(t, fingers, if (aspect > 0) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1) else Modifier.fillMaxSize()) { aspect = it } }
+                    key(t) { RemoteScreen(t, fingers, Modifier.fillMaxSize().clipToBounds()) { aspect = it } } // zoomed in, it would cover the buttons
                 }
                 if (!s.linkUp || s.phase != ViewerPhase.Live || aspect == 0f) Row(
                     Modifier.glass(RoundedCornerShape(24.dp), solid = .9f).padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
@@ -249,13 +251,14 @@ private fun RemoteScreen(track: VideoTrack, fingers: Fingers, modifier: Modifier
     onRelease = { v -> runCatching { track.removeSink(v.picture) }; v.picture.release() },
 )
 
-/** Their screen, and the fingers on it. */
+/** Their screen, as large as fits, and the fingers on it. Zoomed in, it also uses the space beside it. */
 @SuppressLint("ViewConstructor")
 private class RemoteView(c: Context, private val fingers: Fingers, onAspect: (Float) -> Unit) : FrameLayout(c) {
-    val picture = PictureView(c) { fingers.zoom.reset(); onAspect(it) }
+    private var aspect = 0f
+    val picture: PictureView = PictureView(c) { aspect = it; requestLayout(); onAspect(it) }
 
     init {
-        addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(picture, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         picture.pivotX = 0f
         picture.pivotY = 0f
         fingers.zoom.onChange = { z ->
@@ -266,19 +269,31 @@ private class RemoteView(c: Context, private val fingers: Fingers, onAspect: (Fl
         }
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = fingers.zoom.size(w.toFloat(), h.toFloat())
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val w = MeasureSpec.getSize(widthSpec)
+        val h = MeasureSpec.getSize(heightSpec)
+        val wide = aspect * h > w
+        picture.layoutParams.width = if (aspect == 0f || wide) w else (h * aspect).toInt()
+        picture.layoutParams.height = if (aspect == 0f || !wide) h else (w / aspect).toInt()
+        super.onMeasure(widthSpec, heightSpec)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        fingers.zoom.size(picture.width.toFloat(), picture.height.toFloat())
+    }
+
     override fun onDetachedFromWindow() { fingers.zoom.onChange = {}; super.onDetachedFromWindow() }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val up = e.actionMasked == MotionEvent.ACTION_POINTER_UP
-        val at = (0 until e.pointerCount).filter { !(up && it == e.actionIndex) }.map { e.getX(it) to e.getY(it) }
+        val at = (0 until e.pointerCount).filter { !(up && it == e.actionIndex) }.map { e.getX(it) - picture.left to e.getY(it) - picture.top }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> fingers.down(at[0].first, at[0].second, e.eventTime)
+            MotionEvent.ACTION_DOWN -> at[0].let { (x, y) -> if (fingers.zoom.covers(x, y)) fingers.down(x, y, e.eventTime) }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> fingers.count(at)
             MotionEvent.ACTION_MOVE -> fingers.move(at, e.eventTime)
-            MotionEvent.ACTION_UP -> fingers.up(e.x, e.y)
-            MotionEvent.ACTION_CANCEL -> fingers.up(e.x, e.y)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingers.up(at[0].first, at[0].second)
         }
         return true
     }

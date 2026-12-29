@@ -98,7 +98,9 @@ class Peer(
         Observer(),
     ) ?: error("Could not create the connection")
 
-    init { pc.setAudioPlayout(false) } // silent until a call is answered
+    // Silent, and with the microphone shut, until a call is answered. A voice line without a track
+    // would open the microphone by itself as soon as the phones connect.
+    init { pc.setAudioPlayout(false); pc.setAudioRecording(false) }
 
     private val restartCheck = Runnable { if (!closed && !connected) restart() }
     private var connected = false
@@ -115,7 +117,7 @@ class Peer(
         // The voice line is there from the start but carries nothing, so answering a call is instant.
         voice = pc.addTransceiver(
             MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
-        )
+        ).also { carry(it.sender, false) }
         pc.setBitrate(null, Picture.START_BPS, Picture.MAX_BPS)
         offer(false)
         startStats()
@@ -126,11 +128,16 @@ class Peer(
     /** Turns the sound of a call on or off. */
     fun sound(on: Boolean) { if (!closed) pc.setAudioPlayout(on) }
 
-    /** The microphone is open only while this is on. Detaching the track is what releases it. */
+    /** The microphone is open only while this is on. */
     fun mic(on: Boolean) {
         val sender = voice?.sender ?: return
         if (closed) return
-        if (!on) { sender.setTrack(null, false); return }
+        if (!on) {
+            carry(sender, false)
+            sender.setTrack(null, false)
+            pc.setAudioRecording(false)
+            return
+        }
         val track = mic ?: run {
             val wanted = MediaConstraints().apply {
                 for (k in listOf("googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter"))
@@ -139,12 +146,16 @@ class Peer(
             val source = factory.createAudioSource(wanted).also { micSource = it }
             factory.createAudioTrack("voice", source).also { mic = it }
         }
+        pc.setAudioRecording(true)
         sender.setTrack(track, false)
-        runCatching {
-            val p = sender.parameters
-            p.encodings.forEach { it.maxBitrateBps = 40_000; it.networkPriority = org.webrtc.Priority.HIGH }
-            sender.parameters = p
-        }
+        carry(sender, true)
+    }
+
+    /** Whether the voice line sends anything. Stopping it is what makes WebRTC let go of the microphone. */
+    private fun carry(sender: RtpSender, on: Boolean) {
+        val p = sender.parameters
+        p.encodings.forEach { it.active = on; it.maxBitrateBps = 40_000; it.networkPriority = org.webrtc.Priority.HIGH }
+        if (!sender.setParameters(p)) android.util.Log.w("NexAssist", "Voice line not set to $on")
     }
 
     /** Only once the other phone says it knows about files: older versions would mix this up with the control channel. */
@@ -199,7 +210,7 @@ class Peer(
             "offer" -> if (!host) pc.setRemoteDescription(sdp {
                 flushEarly()
                 if (voice == null) voice = pc.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }
-                    ?.also { it.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV }
+                    ?.also { it.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV; carry(it.sender, false) }
                 pc.createAnswer(sdp { desc ->
                     pc.setLocalDescription(sdp { signal.send(json("answer", "sdp" to desc!!.description)) }, desc)
                 }, MediaConstraints())

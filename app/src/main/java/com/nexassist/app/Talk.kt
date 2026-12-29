@@ -17,6 +17,8 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 enum class TalkPhase { Off, Calling, Ringing, On }
 
@@ -168,11 +170,11 @@ class PhoneVoice(private val c: Context, private val peer: Peer) : Voice {
 
     override val allowed get() = c.micAllowed()
 
-    override fun ring(on: Boolean) {
-        ringtone?.stop()
+    // Loading a ringtone can take a moment, and the screen shouldn't wait for it.
+    override fun ring(on: Boolean) = ringer.execute {
+        runCatching { ringtone?.stop() }
         ringtone = null
-        if (!on) return
-        runCatching {
+        if (on) runCatching {
             ringtone = RingtoneManager.getRingtone(c, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.apply {
                 audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
                 if (Build.VERSION.SDK_INT >= 28) isLooping = true
@@ -269,6 +271,7 @@ class PhoneVoice(private val c: Context, private val peer: Peer) : Voice {
         ).build()
 
     private companion object {
+        val ringer: ExecutorService = Executors.newSingleThreadExecutor()
         val HEADSETS = listOf(
             26, // TYPE_BLE_HEADSET, Android 12 and later
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_USB_HEADSET,

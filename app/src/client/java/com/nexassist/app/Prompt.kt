@@ -88,7 +88,7 @@ internal class PromptWindow(private val c: Context) {
             setContent {
                 NexTheme {
                     now.value?.let { (p, name) ->
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.TopCenter) {
                             Box(Modifier.widthIn(max = 440.dp).glass(RoundedCornerShape(30.dp), solid = .95f, shadow = 12.dp).padding(18.dp)) {
                                 PromptBody(p, name, { HostService.byOwner(c) { HostService.yes(c, p) } }, { HostService.no(p) })
                             }
@@ -102,7 +102,13 @@ internal class PromptWindow(private val c: Context) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP; title = "NexAssist question" }
+        ).apply {
+            gravity = Gravity.TOP
+            title = "NexAssist question"
+            // Below the clock and Android's own screen sharing and microphone signs, never over them.
+            val id = c.resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (id != 0) y = c.resources.getDimensionPixelSize(id)
+        }
         runCatching { wm.addView(v, lp); view = v }
     }
 

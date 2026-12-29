@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk"><img src="https://img.shields.io/badge/Get_help-NexAssist-2453F0?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist, the app for getting help"></a>
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk"><img src="https://img.shields.io/badge/Get_help-NexAssist-5B6271?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist, the app for getting help"></a>
   &nbsp;
-  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk"><img src="https://img.shields.io/badge/Give_help-NexAssist_Admin-0B1120?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist Admin, the app for giving help"></a>
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk"><img src="https://img.shields.io/badge/Give_help-NexAssist_Admin-20232B?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist Admin, the app for giving help"></a>
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 <p align="center">
   <b>NexAssist</b> lets you see and control another Android phone over the internet.<br>
-  They read you a six-digit code and tap <b>Allow</b>. You fix the problem from your own phone.
+  They read you a six-digit code and tap <b>Allow</b>. You fix the problem from your own phone, and talk while you do.
 </p>
 
 ---
@@ -29,6 +29,10 @@ Explaining a phone over a call is hard: *"Tap the three dots. No, the other thre
 
 <p align="center">
   <img src="docs/screens.png" alt="Four steps: they get a code, you enter it, they tap Allow, you fix it" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/more.png" alt="Talk while you help, send files both ways, and pinch to zoom in" width="100%">
 </p>
 
 ## Two apps
@@ -46,6 +50,9 @@ Explaining a phone over a call is hard: *"Tap the three dots. No, the other thre
 |---|---|
 | **Works from anywhere** | The phones can be in different cities, on Wi-Fi or mobile data. |
 | **Live touch** | Tap, swipe and scroll on your phone, and theirs follows your finger. |
+| **Talk while you help** | Start a call inside the session, on the loudspeaker or a headset. Both sides can mute. |
+| **Send files** | Photos, videos, documents or any other file, in both directions. They are saved in Downloads. |
+| **Zoom in** | Pinch with two fingers to read small text. One finger keeps controlling their phone. |
 | **Type for them** | Write on your own keyboard and send the text to their phone. |
 | **Sharp picture** | Up to full HD and 60 frames a second. A slow connection lowers the frame rate, not the size. |
 | **Easy on the phone** | Video is compressed by the phone's own video chip, and the app slows down if the phone gets warm. |
@@ -71,9 +78,11 @@ Explaining a phone over a call is hard: *"Tap the three dots. No, the other thre
 
 - Nothing is shared until the phone's owner taps Allow **and** confirms Android's own screen sharing prompt, every time.
 - The owner can stop at any time from the notification or in NexAssist. If notifications are turned off, a Stop button stays on top of the screen during the session.
+- The owner's microphone opens only when they start or answer a call, and closes when the call or the session ends. Android shows its own sign while it is on.
+- The owner accepts every file they get and chooses every file they send. Touches from the helper can't answer a call, or accept or send a file.
 - Codes work once and expire after 30 minutes.
 - Only someone with the operator key can ask to connect.
-- Video and touches travel over an encrypted connection, directly between the phones when the network allows it.
+- Video, voice, files and touches travel over an encrypted connection, directly between the phones when the network allows it.
 
 > Only share a code with someone you contacted yourself. Never share it with a stranger who calls or messages you.
 
