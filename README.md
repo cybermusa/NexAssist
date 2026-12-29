@@ -31,10 +31,10 @@ Video and touches travel directly between the phones over encrypted WebRTC. When
    | Project name | `nexassist-signal` |
    | Build command | leave empty |
    | Deploy command | `npx wrangler deploy` |
-   | Root directory | `server` |
+   | Path (under Advanced settings) | `/server` |
 
    Every push to `main` then updates the server by itself.
-2. **Operator key:** in the new Worker, open Settings, then Variables and Secrets, and add a secret named `OPERATOR_KEY` with a password of at least 12 characters.
+2. **Operator key:** in the new Worker, open Settings, then **Runtime** variables and secrets (not the build ones further down), and add a secret named `OPERATOR_KEY` with a password of at least 12 characters.
 3. **Relay (optional, may need a payment card):** open Realtime, then TURN Server, and create a key. Add its values to the Worker as the secrets `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Without a relay, some mobile networks can't connect.
 4. **Check:** open `https://<your-worker>.workers.dev/health`. `operatorKey` should be `true`, and `relay` should be `true` if you added a TURN key.
 5. **Connect the app:** put `https://<your-worker>.workers.dev` in `config.json` and commit.
