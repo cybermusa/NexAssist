@@ -1,31 +1,93 @@
-# NexAssist
+<p align="center">
+  <img src="docs/hero.png" alt="NexAssist: fix their phone from yours. A tap on your phone moves the same slider on theirs." width="100%">
+</p>
 
-Android 8.0 or later:
+<p align="center">
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk"><img src="https://img.shields.io/badge/Get_help-NexAssist-2453F0?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist, the app for getting help"></a>
+  &nbsp;
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk"><img src="https://img.shields.io/badge/Give_help-NexAssist_Admin-0B1120?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist Admin, the app for giving help"></a>
+</p>
 
-- **[NexAssist](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk)** for the person who needs help
-- **[NexAssist Admin](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk)** for the helper
+<p align="center">
+  <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcybermusa%2FNexAssist%2Fdownloads%2Fupdate.json&query=%24.versionName&label=Version&color=0F9F8A&style=flat-square" alt="Latest version">
+  &nbsp;
+  <img src="https://img.shields.io/badge/Android-8.0%2B-505D73?style=flat-square" alt="Android 8.0 or later">
+</p>
 
-Remote support for Android phones. The person who needs help reads out a 6-digit code, taps **Allow**, and the helper can see and control their phone over the internet.
+<p align="center">
+  <b>NexAssist</b> lets you see and control another Android phone over the internet.<br>
+  They read you a six-digit code and tap <b>Allow</b>. You fix the problem from your own phone.
+</p>
 
-## How it works
+---
 
-| Part | What it does |
+## Why NexAssist
+
+Explaining a phone over a call is hard: *"Tap the three dots. No, the other three dots."* With NexAssist you don't explain. You open their screen on yours, tap what needs tapping, and hand the phone back.
+
+## A look inside
+
+<p align="center">
+  <img src="docs/screens.png" alt="Four steps: they get a code, you enter it, they tap Allow, you fix it" width="100%">
+</p>
+
+## Two apps
+
+|  | **NexAssist** | **NexAssist Admin** |
+|---|---|---|
+| **For** | The person who needs help | The helper |
+| **Does** | Shows a code, asks for permission, stops the session | Enters the code, sees the screen and controls the phone |
+| **Needs** | Remote control turned on once in Accessibility settings | The operator key of your server |
+| **Download** | [NexAssist.apk](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk) | [NexAssist-Admin.apk](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk) |
+
+## Highlights
+
+|  |  |
 |---|---|
-| `app/` | Both Android apps. `src/client` is NexAssist, `src/admin` is NexAssist Admin, `src/main` is what they share. |
-| `server/` | Cloudflare Worker that introduces the two phones and hands out relay access. The screen never passes through it. |
-| `config.json` | Server address. The app reads it on every connection, so changing it needs no app update. |
-| `downloads` branch | The newest signed apps. Each app finds and installs its own updates from here, and 64-bit phones get a smaller file. |
+| **Works from anywhere** | The phones can be in different cities, on Wi-Fi or mobile data. |
+| **Live touch** | Tap, swipe and scroll on your phone, and theirs follows your finger. |
+| **Type for them** | Write on your own keyboard and send the text to their phone. |
+| **Sharp picture** | Up to full HD and 60 frames a second. A slow connection lowers the frame rate, not the size. |
+| **Easy on the phone** | Video is compressed by the phone's own video chip, and the app slows down if the phone gets warm. |
+| **Reconnects by itself** | A short network gap or a switch between Wi-Fi and mobile data doesn't end the session. |
+| **Updates inside the app** | New versions download and install from the app's first screen. |
 
-Video and touches travel directly between the phones over encrypted WebRTC. When a network blocks that, they go through Cloudflare's TURN relay, still encrypted.
+## Get started
+
+**If you need help**
+
+1. Install **[NexAssist](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk)**. Allow installing from your browser if Android asks.
+2. Tap **Turn on remote control** and follow the steps. You do this once.
+3. Tap **Get my code** and read the six digits to your helper.
+4. Tap **Allow**, then share your entire screen.
+
+**If you give help**
+
+1. Install **[NexAssist Admin](https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk)**.
+2. Enter your name and the operator key. You do this once.
+3. Type the code and tap **Connect**.
 
 ## Safety
 
 - Nothing is shared until the phone's owner taps Allow **and** confirms Android's own screen sharing prompt, every time.
 - The owner can stop at any time from the notification or in NexAssist. If notifications are turned off, a Stop button stays on top of the screen during the session.
 - Codes work once and expire after 30 minutes.
-- Only someone with the operator key can connect to other phones.
+- Only someone with the operator key can ask to connect.
+- Video and touches travel over an encrypted connection, directly between the phones when the network allows it.
 
-## Set up the server
+> Only share a code with someone you contacted yourself. Never share it with a stranger who calls or messages you.
+
+## For developers
+
+| Part | What it does |
+|---|---|
+| `app/` | Both Android apps. `src/client` is NexAssist, `src/admin` is NexAssist Admin, `src/main` is what they share. |
+| `server/` | Cloudflare Worker that introduces the two phones and hands out relay access. The screen never passes through it. |
+| `config.json` | Server address. The apps read it on every connection, so changing it needs no app update. |
+| `downloads` branch | The newest signed apps. Each app finds its own updates here, and 64-bit phones get a smaller file. |
+
+<details>
+<summary><b>Set up your own server</b></summary>
 
 1. **Server:** in the [Cloudflare dashboard](https://dash.cloudflare.com), open Workers & Pages, select Create application, then GitHub, and choose this repository. Use these settings, then select Save and Deploy:
 
@@ -43,8 +105,10 @@ Video and touches travel directly between the phones over encrypted WebRTC. When
 5. **Connect the app:** put `https://<your-worker>.workers.dev` in `config.json` and commit.
 
 The server stops handing out relay access after 900 GB in a month (`RELAY_CAP_GB` in `server/wrangler.jsonc`). The count comes from the phones, so treat it as a safety net and also set a billing notification in Cloudflare.
+</details>
 
-## Develop
+<details>
+<summary><b>Build and test</b></summary>
 
 ```sh
 cd server && npm install && npm test        # server tests
@@ -52,7 +116,10 @@ cd server && npm run dev                    # local server on port 8787
 ./gradlew testClientDebugUnitTest testAdminDebugUnitTest  # app tests, screenshots in app/build/screens
 ./gradlew assembleDebug -PserverOverride=http://10.0.2.2:8787
 ```
+</details>
 
-## Publish an update
+<details>
+<summary><b>Publish an update</b></summary>
 
 Raise `versionCode` and `versionName` in `app/build.gradle.kts`, then run `scripts/release.sh "What changed"`. It publishes both apps with the same version. It needs `keystore.properties`, which is never committed. **Every release must be signed with the same key**, or phones will refuse the update.
+</details>
