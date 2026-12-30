@@ -1,11 +1,11 @@
 {
-  "versionCode": 12,
-  "versionName": "1.3.1",
-  "notes": "Fixes a call where the other person could not hear the helper. New black and lime look, with a Settings page. Update both phones.",
-  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-Admin-1.3.1.apk",
-  "sha256": "967d1c8560f94f04613bd24216e0c2b8414d0365d881a66a22ef7b25a00e8223",
+  "versionCode": 13,
+  "versionName": "1.3.2",
+  "notes": "New app icon for NexAssist and NexAssist Admin.",
+  "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-Admin-1.3.2.apk",
+  "sha256": "b59ec8c8367a79845b32b71c0ddcb682c13956cd033e1c5a4de5270dfba205d5",
   "arm64": {
-    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-Admin-1.3.1-arm64.apk",
-    "sha256": "4c1eef94ac68eb74c1177aa7e27ed751274c79a0ec445787d3bb5b1031f400b1"
+    "url": "https://raw.githubusercontent.com/cybermusa/NexAssist/downloads/NexAssist-Admin-1.3.2-arm64.apk",
+    "sha256": "fecb0aff53109d8482464c11ef847e8d27854e654346782a06a373f9596d1834"
   }
 }
