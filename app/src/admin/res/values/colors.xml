@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="logo_start">#2A3650</color>
-    <color name="logo_end">#0B1120</color>
+    <color name="logo_bg">#111111</color>
+    <color name="logo_back">#FFFFFF</color>
+    <color name="logo_front">#C6FF00</color>
 </resources>

@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -65,8 +66,8 @@ internal fun Notice(text: String, icon: ImageVector = Icons.Rounded.Info) = Row(
 
 @Composable
 internal fun Logo(size: Int) = RoundedCornerShape((size * 0.3f).dp).let { shape ->
-    Box(Modifier.size(size.dp).clip(shape).background(Card).border(1.dp, Line, shape), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.ic_mark), null, Modifier.size((size * 0.68f).dp))
+    Box(Modifier.size(size.dp).clip(shape).background(colorResource(R.color.logo_bg)).border(1.dp, Line, shape), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_mark), null, Modifier.size(size.dp))
     }
 }
 
