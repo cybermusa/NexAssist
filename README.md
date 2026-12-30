@@ -130,5 +130,7 @@ cd server && npm run dev                    # local server on port 8787
 <details>
 <summary><b>Publish an update</b></summary>
 
-Raise `versionCode` and `versionName` in `app/build.gradle.kts`, then run `scripts/release.sh "What changed"`. It publishes both apps with the same version. It needs `keystore.properties`, which is never committed. **Every release must be signed with the same key**, or phones will refuse the update.
+Raise `versionCode` and `versionName` in `app/build.gradle.kts` and push to `main`. When the tests on the Actions tab are green, open **Actions → App → Run workflow**, write what changed and start it. It publishes both apps with the same version.
+
+The first time, add two secrets under Settings → Secrets and variables → Actions: `KEYSTORE_BASE64` (the signing key file in base64) and `KEYSTORE_PROPERTIES` (the text of `keystore.properties`). On your own computer, `scripts/release.sh "What changed"` does the same. The key is never committed. **Every release must be signed with the same key**, or phones will refuse the update.
 </details>
