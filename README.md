@@ -3,15 +3,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk"><img src="https://img.shields.io/badge/Get_help-NexAssist-5B6271?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist, the app for getting help"></a>
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist.apk"><img src="https://img.shields.io/badge/Get_help-NexAssist-C6FF00?style=for-the-badge&logo=android&logoColor=black" alt="Download NexAssist, the app for getting help"></a>
   &nbsp;
-  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk"><img src="https://img.shields.io/badge/Give_help-NexAssist_Admin-20232B?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist Admin, the app for giving help"></a>
+  <a href="https://github.com/cybermusa/NexAssist/raw/downloads/NexAssist-Admin.apk"><img src="https://img.shields.io/badge/Give_help-NexAssist_Admin-1B1B1B?style=for-the-badge&logo=android&logoColor=white" alt="Download NexAssist Admin, the app for giving help"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcybermusa%2FNexAssist%2Fdownloads%2Fupdate.json&query=%24.versionName&label=Version&color=0F9F8A&style=flat-square" alt="Latest version">
+  <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcybermusa%2FNexAssist%2Fdownloads%2Fupdate.json&query=%24.versionName&label=Version&color=9FD400&style=flat-square" alt="Latest version">
   &nbsp;
-  <img src="https://img.shields.io/badge/Android-8.0%2B-505D73?style=flat-square" alt="Android 8.0 or later">
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3A3A32?style=flat-square" alt="Android 8.0 or later">
 </p>
 
 <p align="center">
