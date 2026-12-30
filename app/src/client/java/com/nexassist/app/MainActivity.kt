@@ -41,7 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on black
         setContent { NexTheme { Backdrop { Root() } } }
     }
 
@@ -59,10 +59,39 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     val host by HostService.state.collectAsStateWithLifecycle()
     var guide by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(host.phase == HostPhase.Requested) { if (host.phase == HostPhase.Requested) guide = false }
-    BackHandler(guide) { guide = false }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Whatever page is open, the helper's request comes first.
+    LaunchedEffect(host.phase == HostPhase.Requested) { if (host.phase == HostPhase.Requested) { guide = false; tab = 0 } }
+    BackHandler(guide || tab != 0) { if (guide) guide = false else tab = 0 }
     AnimatedContent(guide, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { g ->
-        if (g) ControlGuide { guide = false } else GetHelp(host) { guide = true }
+        if (g) ControlGuide { guide = false }
+        else Tabs(listOf(Tab(Icons.Rounded.Home, "Home"), Tab(Icons.Rounded.Settings, "Settings")), tab, { tab = it }) { t ->
+            if (t == 0) GetHelp(host) { guide = true } else SettingsPage(host.phase) { guide = true }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(phase: HostPhase, guide: () -> Unit) {
+    val c = LocalContext.current
+    val control by ControlService.enabled.collectAsStateWithLifecycle()
+    Page(null, null) {
+        Gap(8)
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        if (phase == HostPhase.Idle) UpdateCard()
+        Gap(28)
+        Section(
+            "Help sessions",
+            {
+                Setting(Icons.Rounded.TouchApp, "Remote control", if (control) "On" else "Off", "Lets your helper tap and type during a session.") {
+                    if (control) c.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else guide()
+                }
+            },
+            { MicSetting { HostService.micAllowed(c) } },
+        )
+        Gap(28)
+        AppSettings()
+        Gap(12)
     }
 }
 
@@ -96,8 +125,6 @@ private fun GetHelp(s: HostState, guide: () -> Unit) {
                 Notice("Only share a code with someone you contacted yourself. Never share it with a stranger who calls or messages you.", Icons.Rounded.Shield)
                 Gap(14)
                 Text("Android may ask about the microphone. It's only used if you choose to talk with your helper.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap(20)
-                Version()
             }
             HostPhase.Connecting -> Busy("Getting your code")
             HostPhase.Waiting, HostPhase.Requested, HostPhase.Starting -> {
@@ -131,7 +158,7 @@ private fun GetHelp(s: HostState, guide: () -> Unit) {
         }
     }
     val p = prompt(talk, files)
-    if (p != null) GlassDialog({}) { PromptBody(p, s.helper, { HostService.byOwner(c) { HostService.yes(c, p) } }, { HostService.no(p) }) }
+    if (p != null) Popup({}) { PromptBody(p, s.helper, { HostService.byOwner(c) { HostService.yes(c, p) } }, { HostService.no(p) }) }
     if (s.phase == HostPhase.Requested) Ask(
         "Let ${s.helper} help you?",
         (if (control) "They will see everything on your screen and can tap, swipe and type on this phone." else "They will see everything on your screen.") +

@@ -58,7 +58,7 @@ import org.webrtc.VideoTrack
 class ViewerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on black
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Some phones slow their screen down for video. The fastest rate shows each picture sooner.
         ContextCompat.getDisplayOrDefault(this).let { d ->
@@ -114,13 +114,13 @@ private fun Session(s: ViewerState) {
                     key(t) { RemoteScreen(t, fingers, Modifier.fillMaxSize().clipToBounds()) { aspect = it } } // zoomed in, it would cover the buttons
                 }
                 if (!s.linkUp || s.phase != ViewerPhase.Live || aspect == 0f) Row(
-                    Modifier.glass(RoundedCornerShape(24.dp), solid = .9f).padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.card(RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text(if (s.linkUp) "Opening their screen" else if (aspect == 0f) "Connecting" else "Reconnecting", Modifier.padding(start = 14.dp), style = MaterialTheme.typography.bodyLarge)
                 }
                 if (zoom > 1f) Row(
-                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).glass(CircleShape, solid = .86f, shadow = 6.dp).clickable(onClickLabel = "Show the whole screen") { fingers.zoom.reset() }
+                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).card(CircleShape).clickable(onClickLabel = "Show the whole screen") { fingers.zoom.reset() }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -135,7 +135,7 @@ private fun Session(s: ViewerState) {
                 else -> null
             }
             if (hint != null) Text(
-                hint, Modifier.fillMaxWidth().padding(horizontal = 8.dp).glass(RoundedCornerShape(18.dp), MaterialTheme.colorScheme.tertiaryContainer, solid = .5f, shadow = 0.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                hint, Modifier.fillMaxWidth().padding(horizontal = 8.dp).card(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
             if (typing) TypeBar { typing = false } else Controls(s) { typing = true }
@@ -146,7 +146,7 @@ private fun Session(s: ViewerState) {
         "End this session?", "You'll need a new code to connect again.", yes = "End session", no = "Stay", danger = true,
         onYes = { leaving = false; Viewer.end(null) }, onNo = { leaving = false },
     )
-    if (showCall && talk.phase != TalkPhase.Off) GlassDialog({ if (talk.phase != TalkPhase.Ringing) showCall = false }) { CallCard("", talk, answer, { Talk.mute(!talk.muted) }, allowMic) }
+    if (showCall && talk.phase != TalkPhase.Off) Popup({ if (talk.phase != TalkPhase.Ringing) showCall = false }) { CallCard("", talk, answer, { Talk.mute(!talk.muted) }, allowMic) }
     else if (talk.phase == TalkPhase.Off && talk.notice != null) LaunchedEffect(talk.notice) { toast(c, talk.notice.orEmpty()); Talk.clearNotice() }
     if (showFiles) FilesDialog(Share::accept, pick) { showFiles = false }
     else files.lastOrNull { !it.mine && it.stage == Stage.Asking }?.let { t ->
@@ -162,9 +162,9 @@ private fun TopBar(s: ViewerState, talk: TalkState, files: List<Transfer>, call:
     Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
 ) {
     val rtt = s.stats?.rttMs ?: 0
-    val color = when { !s.linkUp || s.stats == null -> Color(0xFF8391A8); rtt < 150 -> Color(0xFF3DD68C); rtt < 350 -> Color(0xFFFFC53D); else -> Color(0xFFFF8088) }
+    val color = when { !s.linkUp || s.stats == null -> Dim; rtt < 150 -> Lime; rtt < 350 -> Color(0xFFFFC53D); else -> Color(0xFFFF8088) }
     Row(Modifier.weight(1f)) {
-        Row(Modifier.height(40.dp).glass(CircleShape, shadow = 0.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.height(40.dp).card(CircleShape).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
             Text(
                 when {
@@ -179,12 +179,12 @@ private fun TopBar(s: ViewerState, talk: TalkState, files: List<Transfer>, call:
     if (talk.possible) when (talk.phase) {
         TalkPhase.Off -> RoundButton(Icons.Rounded.Call, "Talk", enabled = s.linkUp, onClick = call)
         TalkPhase.On -> Row(
-            Modifier.height(40.dp).paint(Green, CircleShape).clickable(onClickLabel = "Open the call", onClick = call).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.height(40.dp).clip(CircleShape).background(Lime).clickable(onClickLabel = "Open the call", onClick = call).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (talk.muted || talk.listenOnly) Icons.Rounded.MicOff else Icons.Rounded.Call, null, Modifier.size(17.dp), tint = Color.White)
-            Text(callTime(talk.since), Modifier.padding(start = 6.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            Icon(if (talk.muted || talk.listenOnly) Icons.Rounded.MicOff else Icons.Rounded.Call, null, Modifier.size(17.dp), tint = Ink)
+            Text(callTime(talk.since), Modifier.padding(start = 6.dp), color = Ink, style = MaterialTheme.typography.labelMedium)
         }
-        else -> RoundButton(Icons.Rounded.Call, "Calling", color = Green, onClick = call)
+        else -> RoundButton(Icons.Rounded.Call, "Calling", color = Lime, onClick = call)
     }
     val canSend by Share.possible.collectAsStateWithLifecycle()
     if (canSend) {
@@ -194,14 +194,14 @@ private fun TopBar(s: ViewerState, talk: TalkState, files: List<Transfer>, call:
             if (moving != null) CircularProgressIndicator({ if (moving.total > 0) moving.moved.toFloat() / moving.total else .3f }, Modifier.size(40.dp), strokeWidth = 2.5.dp, trackColor = Color.Transparent)
         }
     }
-    Row(Modifier.height(40.dp).paint(Red, CircleShape).clickable(onClick = end).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(40.dp).clip(CircleShape).background(Red).clickable(onClick = end).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("End", color = Color.White, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
 private fun Controls(s: ViewerState, type: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).glass(RoundedCornerShape(26.dp), shadow = 0.dp).padding(horizontal = 4.dp), Arrangement.SpaceEvenly,
+    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).card(CircleShape).padding(horizontal = 10.dp), Arrangement.SpaceEvenly,
 ) {
     val on = s.canControl && s.linkUp
     Ctl(Icons.AutoMirrored.Rounded.ArrowBack, "Back", on) { Viewer.key("back") }
@@ -227,7 +227,7 @@ private fun TypeBar(close: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val send = { if (text.isNotEmpty()) { Viewer.text(text); text = "" } }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).glass(RoundedCornerShape(26.dp), shadow = 0.dp).padding(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp).card().padding(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 text, { text = it }, Modifier.weight(1f).focusRequester(focus), placeholder = { Text("Type here, then send") },

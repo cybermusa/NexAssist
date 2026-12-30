@@ -36,12 +36,15 @@ sealed interface UpdateState {
 object Updater {
     private const val INFO = "https://raw.githubusercontent.com/${BuildConfig.REPO}/downloads/${BuildConfig.UPDATE_FILE}"
     val state = MutableStateFlow<UpdateState>(UpdateState.None)
+    /** How the last look for an update went, for the Settings page. */
+    val looked = MutableStateFlow("Check now")
     private var checkedAt = -1L
 
-    fun check() {
+    fun check(asked: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (state.value != UpdateState.None || (checkedAt >= 0 && now - checkedAt < 10 * 60_000)) return
+        if (state.value != UpdateState.None || (!asked && checkedAt >= 0 && now - checkedAt < 10 * 60_000)) return
         checkedAt = now
+        looked.value = "Checking"
         thread(name = "update-check") {
             runCatching {
                 val req = Request.Builder().url(INFO).cacheControl(CacheControl.FORCE_NETWORK).build()
@@ -51,7 +54,8 @@ object Updater {
                 }
                 val r = release(o, Build.SUPPORTED_ABIS)
                 if (r.code > BuildConfig.VERSION_CODE && r.url.startsWith("https://")) state.value = UpdateState.Available(r)
-            }.onFailure { checkedAt = -1 }
+                looked.value = "Up to date"
+            }.onFailure { checkedAt = -1; looked.value = "Try again" }
         }
     }
 

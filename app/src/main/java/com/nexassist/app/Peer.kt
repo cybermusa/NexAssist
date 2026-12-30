@@ -27,10 +27,12 @@ import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 
 object Rtc {
     val egl: EglBase by lazy { EglBase.create() }
     private var made: PeerConnectionFactory? = null
+    private var sound: JavaAudioDeviceModule? = null
 
     // Built for remote control rather than films: show each picture the moment it arrives instead of
     // buffering for smoothness, and don't let pictures queue up on the sending phone.
@@ -46,6 +48,7 @@ object Rtc {
             .setUseHardwareAcousticEchoCanceler(JavaAudioDeviceModule.isBuiltInAcousticEchoCancelerSupported())
             .setUseHardwareNoiseSuppressor(JavaAudioDeviceModule.isBuiltInNoiseSuppressorSupported())
             .createAudioDeviceModule()
+            .also { this.sound = it }
         PeerConnectionFactory.builder()
             .setAudioDeviceModule(sound)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, false))
@@ -53,6 +56,22 @@ object Rtc {
             .createPeerConnectionFactory()
             .also { made = it }
     }
+
+    /**
+     * WebRTC prepares the microphone as soon as the phones connect. If the person hasn't allowed it yet that fails,
+     * and WebRTC then refuses every later try ("InitRecording called twice"), so nobody would ever hear them.
+     * This lets it try again. It does nothing when the microphone is ready.
+     */
+    fun retryMicrophone() {
+        val module = sound ?: return
+        runCatching {
+            val input = JavaAudioDeviceModule::class.java.getField("audioInput").get(module)
+            if (inputField("audioRecord").get(input) == null) (inputField("nativeCalledInitRecording").get(input) as AtomicBoolean).set(false)
+        }.onFailure { android.util.Log.e("NexAssist", "The microphone can't be tried again", it) }
+    }
+
+    /** WebRTC has no public way to do this, so a test checks that these names still exist. */
+    internal fun inputField(name: String) = Class.forName("org.webrtc.audio.WebRtcAudioRecord").getDeclaredField(name).apply { isAccessible = true }
 }
 
 data class LinkStats(val rttMs: Int, val relayed: Boolean, val fps: Int, val sendBps: Int = 0)
@@ -146,6 +165,7 @@ class Peer(
             val source = factory.createAudioSource(wanted).also { micSource = it }
             factory.createAudioTrack("voice", source).also { mic = it }
         }
+        Rtc.retryMicrophone()
         pc.setAudioRecording(true)
         sender.setTrack(track, false)
         carry(sender, true)

@@ -41,7 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on the smoke
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) // white icons on black
         setContent { NexTheme { Backdrop { Root() } } }
     }
 
@@ -56,14 +56,37 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     var profile by rememberSaveable { mutableStateOf(Prefs.operatorKey.isEmpty()) }
     val ready = Prefs.operatorKey.isNotEmpty()
-    BackHandler(profile && ready) { profile = false }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(ready && (profile || tab != 0)) { if (profile) profile = false else tab = 0 }
     AnimatedContent(profile, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { p ->
-        if (p) Operator(if (ready) ({ profile = false }) else null) { profile = false } else GiveHelp { profile = true }
+        if (p) Operator(if (ready) ({ profile = false }) else null) { profile = false }
+        else Tabs(listOf(Tab(Icons.Rounded.Home, "Home"), Tab(Icons.Rounded.Settings, "Settings")), tab, { tab = it }) { t ->
+            if (t == 0) GiveHelp() else SettingsPage { profile = true }
+        }
     }
 }
 
 @Composable
-private fun GiveHelp(profile: () -> Unit) {
+private fun SettingsPage(profile: () -> Unit) {
+    val v by Viewer.state.collectAsStateWithLifecycle()
+    Page(null, null) {
+        Gap(8)
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        if (v.phase == ViewerPhase.Idle) UpdateCard()
+        Gap(28)
+        Section(
+            "Giving help",
+            { Setting(Icons.Rounded.ManageAccounts, "Operator profile", Prefs.operatorName, "Your name and the operator key.", profile) },
+            { MicSetting { Viewer.micAllowed() } },
+        )
+        Gap(28)
+        AppSettings()
+        Gap(12)
+    }
+}
+
+@Composable
+private fun GiveHelp() {
     val c = LocalContext.current
     val v by Viewer.state.collectAsStateWithLifecycle()
     var code by rememberSaveable { mutableStateOf("") }
@@ -72,7 +95,7 @@ private fun GiveHelp(profile: () -> Unit) {
         if (v.phase == ViewerPhase.Starting) { code = ""; c.startActivity(Intent(c, ViewerActivity::class.java)) }
     }
     Page(null, null) {
-        Header { RoundButton(Icons.Rounded.ManageAccounts, "Operator profile", 44.dp, onClick = profile) }
+        Header()
         if (v.phase == ViewerPhase.Idle) UpdateCard() // an update would end a running session
         Gap(24)
         v.notice?.let { Notice(it); Gap(16) }
@@ -85,8 +108,6 @@ private fun GiveHelp(profile: () -> Unit) {
                 CodeField(code, { code = it; if (v.notice != null) Viewer.clearNotice() }, connect)
                 Gap(28)
                 Primary("Connect", enabled = code.length == 6, onClick = connect)
-                Gap(28)
-                Version()
             }
             ViewerPhase.Connecting -> Busy("Connecting")
             ViewerPhase.Asking -> {
@@ -118,7 +139,7 @@ private fun CodeField(code: String, onChange: (String) -> Unit, done: () -> Unit
                 repeat(6) { i ->
                     val here = i == code.length
                     Box(
-                        Modifier.weight(1f).height(64.dp).glass(MaterialTheme.shapes.medium, shadow = 8.dp)
+                        Modifier.weight(1f).height(64.dp).card(MaterialTheme.shapes.medium)
                             .then(if (here) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) { Text(code.getOrNull(i)?.toString().orEmpty(), style = MaterialTheme.typography.headlineMedium) }

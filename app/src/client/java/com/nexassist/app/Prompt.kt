@@ -5,6 +5,7 @@ import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
@@ -19,7 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,16 +57,16 @@ internal fun PromptBody(p: Prompt, helper: String, yes: () -> Unit, no: () -> Un
     Gap(18)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Primary(p.no, Modifier.weight(1f), color = Red, icon = if (p.file != null) Icons.Rounded.Close else Icons.Rounded.CallEnd, onClick = no)
-        Primary(p.yes, Modifier.weight(1f), color = Green, icon = if (p.file != null) Icons.Rounded.Check else Icons.Rounded.Call, onClick = yes)
+        Primary(p.yes, Modifier.weight(1f), color = Lime, icon = if (p.file != null) Icons.Rounded.Check else Icons.Rounded.Call, onClick = yes)
     }
 }
 
 @Composable
-private fun RoundIcon(t: Transfer) = Box(Modifier.size(52.dp).paint(Color.Unspecified, RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
-    Icon(fileIcon(t.names[0], t.names.size), null, Modifier.size(26.dp), tint = LocalLook.current.onButton)
+private fun RoundIcon(t: Transfer) = Box(Modifier.size(52.dp).clip(RoundedCornerShape(17.dp)).background(Lime), contentAlignment = Alignment.Center) {
+    Icon(fileIcon(t.names[0], t.names.size), null, Modifier.size(26.dp), tint = Ink)
 }
 
-/** The question as a glass card at the top of the screen, above other apps. */
+/** The question as a card at the top of the screen, above other apps. */
 internal class PromptWindow(private val c: Context) {
     private val now = mutableStateOf<Pair<Prompt, String>?>(null)
     private val owner = object : SavedStateRegistryOwner {
@@ -89,7 +90,7 @@ internal class PromptWindow(private val c: Context) {
                 NexTheme {
                     now.value?.let { (p, name) ->
                         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = 440.dp).glass(RoundedCornerShape(30.dp), solid = .95f, shadow = 12.dp).padding(18.dp)) {
+                            Box(Modifier.widthIn(max = 440.dp).card(RoundedCornerShape(30.dp)).padding(18.dp)) {
                                 PromptBody(p, name, { HostService.byOwner(c) { HostService.yes(c, p) } }, { HostService.no(p) })
                             }
                         }

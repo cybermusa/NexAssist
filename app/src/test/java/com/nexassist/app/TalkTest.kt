@@ -118,4 +118,9 @@ class TalkTest {
         assertEquals("12:34", clock(754_000))
         assertEquals("1:01:01", clock(3_661_000))
     }
+
+    @Test fun `the sound library still has the parts needed to retry the microphone`() {
+        assertEquals(java.util.concurrent.atomic.AtomicBoolean::class.java, Rtc.inputField("nativeCalledInitRecording").type)
+        assertEquals("android.media.AudioRecord", Rtc.inputField("audioRecord").type.name)
+    }
 }

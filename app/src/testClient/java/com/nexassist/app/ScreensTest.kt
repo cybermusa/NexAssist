@@ -57,6 +57,15 @@ class ScreensTest {
 
     @Test @Config(qualifiers = "w360dp-h760dp-night-xhdpi") fun homeDark() = shot("home-dark")
 
+    @Test fun settings() {
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithText("Remote control").assertIsDisplayed()
+        ui.onNodeWithText("Not allowed").assertIsDisplayed()
+        shot("settings")
+        HostService.state.value = HostState(HostPhase.Requested, "482915", "Musa")
+        ui.onNodeWithText("Let Musa help you?").assertIsDisplayed()
+    }
+
     @Test fun `an update never interrupts a session`() {
         Updater.state.value = UpdateState.Available(Release(99, "9.0", "Notes", "https://x", "0"))
         HostService.state.value = HostState(HostPhase.Live, "482915", "Musa")

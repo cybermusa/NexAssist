@@ -84,13 +84,13 @@ internal fun CallCard(name: String, t: TalkState, answer: () -> Unit, mute: () -
         when (t.phase) {
             TalkPhase.Ringing -> {
                 CallButton(Icons.Rounded.CallEnd, "Decline", Red) { Talk.hangUp() }
-                CallButton(Icons.Rounded.Call, "Answer", Green, answer)
+                CallButton(Icons.Rounded.Call, "Answer", Lime, answer)
             }
             TalkPhase.Calling -> CallButton(Icons.Rounded.CallEnd, "Cancel", Red) { Talk.hangUp() }
             TalkPhase.On -> {
                 if (t.listenOnly) CallButton(Icons.Rounded.MicOff, "Allow mic", null, allowMic)
-                else CallButton(if (t.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (t.muted) "Unmute" else "Mute", if (t.muted) Color.Unspecified else null, mute)
-                CallButton(Icons.AutoMirrored.Rounded.VolumeUp, "Speaker", if (t.loud) Color.Unspecified else null) { Talk.loud(!t.loud) }
+                else CallButton(if (t.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (t.muted) "Unmute" else "Mute", if (t.muted) Lime else null, mute)
+                CallButton(Icons.AutoMirrored.Rounded.VolumeUp, "Speaker", if (t.loud) Lime else null) { Talk.loud(!t.loud) }
                 CallButton(Icons.Rounded.CallEnd, "Hang up", Red) { Talk.hangUp() }
             }
             TalkPhase.Off -> {}
@@ -127,7 +127,7 @@ private fun FileRow(t: Transfer, accept: (Transfer) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val first = t.saved.firstOrNull()
     Column(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), shadow = 6.dp)
+        Modifier.fillMaxWidth().card(RoundedCornerShape(20.dp))
             .then(if (first != null) Modifier.clickable { if (!Share.open(c, first)) toast(c, "No app on this phone opens this file") } else Modifier)
             .padding(14.dp),
     ) {
@@ -158,7 +158,7 @@ private fun FileRow(t: Transfer, accept: (Transfer) -> Unit) {
         if (t.stage == Stage.Moving) {
             Gap(12)
             val line = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-            if (t.total > 0) LinearProgressIndicator({ (t.moved.toFloat() / t.total).coerceIn(0f, 1f) }, line, trackColor = Color.White.copy(alpha = .22f), gapSize = 0.dp, drawStopIndicator = {}) else LinearProgressIndicator(line)
+            if (t.total > 0) LinearProgressIndicator({ (t.moved.toFloat() / t.total).coerceIn(0f, 1f) }, line, trackColor = Raised, gapSize = 0.dp, drawStopIndicator = {}) else LinearProgressIndicator(line)
         }
         if (t.stage == Stage.Asking && !t.mine) { Gap(12); Primary("Accept") { accept(t) } }
     }
@@ -184,7 +184,7 @@ internal fun offerText(t: Transfer): String {
 @Composable
 internal fun FilesDialog(accept: (Transfer) -> Unit, choose: () -> Unit, close: () -> Unit) {
     val all by Share.list.collectAsStateWithLifecycle()
-    GlassDialog(close, wide = true) {
+    Popup(close, wide = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Files", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             RoundButton(Icons.Rounded.Close, "Close", 36.dp, onClick = close)
